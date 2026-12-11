@@ -653,6 +653,55 @@
                     </optional>
                 </interleave>
             </element>
+            <optional>
+                <element name="search_backends">
+                    <a:documentation>Search engines serving corpora. Without this section, all corpora are served by Manatee.</a:documentation>
+                    <interleave>
+                        <optional>
+                            <element name="default">
+                                <a:documentation>A backend serving all corpora not listed in [backend]_corpora</a:documentation>
+                                <choice>
+                                    <value>manatee</value>
+                                    <value>fqs</value>
+                                </choice>
+                            </element>
+                        </optional>
+                        <optional>
+                            <element name="manatee_corpora">
+                                <a:documentation>Corpora served by Manatee (if default is a different backend)</a:documentation>
+                                <zeroOrMore>
+                                    <element name="item"><text /></element>
+                                </zeroOrMore>
+                            </element>
+                        </optional>
+                        <optional>
+                            <element name="fqs_corpora">
+                                <a:documentation>Corpora served by Pando via FQS (if default is a different backend)</a:documentation>
+                                <zeroOrMore>
+                                    <element name="item"><text /></element>
+                                </zeroOrMore>
+                            </element>
+                        </optional>
+                        <optional>
+                            <element name="fqs_url">
+                                <a:documentation>Base URL of the FQS server</a:documentation>
+                                <data type="anyURI" />
+                            </element>
+                        </optional>
+                        <optional>
+                            <element name="fqs_jwt_secret">
+                                <a:documentation>A secret used to sign JWT tokens sent to FQS (HS256)</a:documentation>
+                                <text />
+                            </element>
+                        </optional>
+                        <optional>
+                            <element name="fqs_timeout_secs">
+                                <data type="positiveInteger" />
+                            </element>
+                        </optional>
+                    </interleave>
+                </element>
+            </optional>
             <element name="fcs">
                 <interleave>
                     <element name="database_title">

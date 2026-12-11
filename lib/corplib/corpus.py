@@ -24,6 +24,7 @@ import aiofiles.os
 from corplib.abstract import AbstractKCorpus
 from corplib.subcorpus import SubcorpusIdent
 from manatee import Corpus
+from search_backend.abstract import BACKEND_MANATEE
 
 
 class KCorpus(AbstractKCorpus):
@@ -62,6 +63,10 @@ class KCorpus(AbstractKCorpus):
     @property
     def portable_ident(self) -> Union[str, SubcorpusIdent]:
         return self.corpname
+
+    @property
+    def backend_id(self) -> str:
+        return BACKEND_MANATEE
 
     @property
     def cache_key(self):

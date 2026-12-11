@@ -119,6 +119,15 @@ class AbstractKCorpus(ABC):
 
     @property
     @abstractmethod
+    def backend_id(self) -> str:
+        """
+        Provide an ID of the search backend serving the corpus
+        (see search_backend.BACKEND_* constants)
+        """
+        pass
+
+    @property
+    @abstractmethod
     def cache_key(self) -> str:
         """
         provide a key which is used as part (along with a key generated from

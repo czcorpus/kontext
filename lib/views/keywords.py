@@ -36,6 +36,7 @@ from corplib.abstract import SubcorpusIdent
 from corplib.errors import MissingSubCorpFreqFile
 from main_menu.model import MainMenu
 from sanic import Blueprint
+from search_backend import require_same_backend
 
 bp = Blueprint('keywords', url_prefix='keywords')
 KW_MAX_LIST_SIZE = 1000
@@ -106,6 +107,8 @@ async def submit(amodel: KeywordsActionModel, req: KRequest, _: KResponse):
 
 
 async def create_result(amodel: KeywordsActionModel, form_args: KeywordsFormArgs):
+    amodel.search_backend.require('keywords')
+    require_same_backend(amodel.args.corpname, form_args.ref_corpname)
     worker = calc_backend_client(settings)
     ans = dict(
         corpname=amodel.args.corpname, usesubcorp=amodel.args.usesubcorp, freq_files_avail=True, subtasks=[])
