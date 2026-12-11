@@ -29,7 +29,7 @@ from conclib.common import KConc
 from conclib.empty import InitialConc
 from corplib.corpus import AbstractKCorpus
 from kwiclib.common import (
-    AttrRole, KwicPageData, MergedPosAttrs, Pagination, SortCritType,
+    AbstractKwic, AttrRole, KwicPageData, MergedPosAttrs, Pagination, SortCritType,
     lngrp_sortcrit, pair, tokens2strclass)
 from kwiclib.mlfilter import ml_filter_test
 from plugin_types.corparch.corpus import MLPositionFilter
@@ -208,9 +208,9 @@ class KwicPageArgs:
         return ans
 
 
-class Kwic:
+class Kwic(AbstractKwic):
     """
-    KWIC related data preparation utilities
+    Manatee-based KWIC related data preparation utilities
     """
 
     def __init__(self, corpus: AbstractKCorpus, conc: KConc, all_corp_merged_posattrs: Dict[str, List[Tuple[str, bool]]]):

@@ -18,11 +18,15 @@
 
 
 import re
+from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import (
-    Any, Dict, Generator, Iterable, Iterator, List, Optional, Tuple, TypeVar,
+    TYPE_CHECKING, Any, Dict, Generator, Iterable, Iterator, List, Optional, Tuple, TypeVar,
     Union)
+
+if TYPE_CHECKING:
+    from kwiclib import KwicPageArgs
 
 SortCritType = List[Tuple[str, Union[str, int]]]
 T = TypeVar('T')
@@ -128,3 +132,32 @@ class KwicPageData:
     CorporaColumns: List[Any] = field(default_factory=list)
     merged_attrs: List[Tuple[str, int]] = field(default_factory=list)
     merged_ctxattrs: List[Tuple[str, int]] = field(default_factory=list)
+
+
+class AbstractKwic(ABC):
+    """
+    AbstractKwic produces KWIC lines (and related data) of a concordance
+    in an engine-independent format.
+    """
+
+    @abstractmethod
+    def kwicpage(self, args: 'KwicPageArgs') -> KwicPageData:
+        """
+        Generate a page of KWIC lines (including aligned corpora lines if requested)
+        """
+        pass
+
+    @abstractmethod
+    def get_sort_idx(self, q=(), pagesize: int = 20) -> List[Dict[str, Any]]:
+        """
+        In case sorting is active, return a list of first letters of sorted lines
+        along with a respective page number so user can jump to a "letter"
+        """
+        pass
+
+    @abstractmethod
+    def get_groups_first_line(self) -> int:
+        """
+        Return the first line (1-based) of a concordance sorted by line groups
+        """
+        pass

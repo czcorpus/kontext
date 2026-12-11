@@ -48,14 +48,17 @@ plug-in context is available) and because corparch itself depends on
 CorpusFactory to fetch low-level corpus info.
 """
 
-from typing import Dict
+from typing import TYPE_CHECKING, Dict
 
 import settings
 
 from .abstract import (
-    BACKEND_FQS, BACKEND_MANATEE, BackendCapabilities, IncompatibleBackendsError, SearchBackend,
-    UnsupportedBackendFeature)
+    BACKEND_FQS, BACKEND_MANATEE, BackendCapabilities, ConcCalcStatus, ConcordanceService,
+    IncompatibleBackendsError, SearchBackend, UnsupportedBackendFeature)
 from .manatee import ManateeBackend
+
+if TYPE_CHECKING:
+    from corplib.abstract import AbstractKCorpus
 
 SETTINGS_SECTION = 'search_backends'
 
@@ -91,6 +94,13 @@ def backend_for_corpus(corpus_id: str) -> SearchBackend:
     return get_backend(backend_id_for_corpus(corpus_id))
 
 
+def backend_of(corp: 'AbstractKCorpus') -> SearchBackend:
+    """
+    Return the search backend serving a corpus instance
+    """
+    return get_backend(corp.backend_id)
+
+
 def require_same_backend(*corpus_ids: str) -> str:
     """
     Make sure all the corpora are served by the same backend (e.g. aligned corpora,
@@ -105,7 +115,7 @@ def require_same_backend(*corpus_ids: str) -> str:
 
 
 __all__ = [
-    'BACKEND_FQS', 'BACKEND_MANATEE', 'BackendCapabilities', 'IncompatibleBackendsError', 'SearchBackend',
-    'UnsupportedBackendFeature', 'backend_for_corpus', 'backend_id_for_corpus', 'default_backend_id',
-    'get_backend', 'require_same_backend',
+    'BACKEND_FQS', 'BACKEND_MANATEE', 'BackendCapabilities', 'ConcCalcStatus', 'ConcordanceService',
+    'IncompatibleBackendsError', 'SearchBackend', 'UnsupportedBackendFeature', 'backend_for_corpus', 'backend_of',
+    'backend_id_for_corpus', 'default_backend_id', 'get_backend', 'require_same_backend',
 ]

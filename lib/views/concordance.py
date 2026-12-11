@@ -52,20 +52,16 @@ from action.model.corpus import CorpusActionModel
 from action.model.user import UserActionModel
 from action.response import KResponse, bytes_stream
 from action.result.concordance import QueryAction
-from bgcalc import calc_backend_client
-from bgcalc.errors import CalcTaskNotFoundError
-from bgcalc.conc import cancel_conc_task
 from conclib.empty import InitialConc
 from conclib.errors import (
     ConcordanceException, ConcordanceQueryAttrError, ConcordanceQueryParamsError,
     ConcordanceSpecificationError, UnknownConcordanceAction,
     ConcordanceQuerySyntaxError, extract_manatee_error)
 from conclib.freq import one_level_crit
-from conclib.search import get_conc
 from corplib.abstract import SubcorpusIdent
 from corplib.corpus import AbstractKCorpus
 from corplib.subcorpus import TextTypesType
-from kwiclib import Kwic, KwicPageArgs
+from kwiclib import KwicPageArgs
 from main_menu import MainMenu, generate_main_menu
 from plugin_types.conc_cache import ConcCacheStatusException
 from plugin_types.query_persistence.error import QueryPersistenceRecNotFound
@@ -166,7 +162,7 @@ async def query_submit(amodel: ConcActionModel, req: KRequest, resp: KResponse):
             amodel.args.shuffle = int(qinfo.data.shuffle)
             await amodel.save_options(['shuffle'])
         logging.getLogger(__name__).debug('query: {}'.format(amodel.args.q))
-        conc = await get_conc(
+        conc = await amodel.search_backend.conc.get_conc(
             corp=amodel.corp, user_id=amodel.session_get('user', 'id'), q=amodel.args.q,
             fromp=amodel.args.fromp, pagesize=amodel.args.pagesize, asnc=qinfo.data.asnc,
             cutoff=qinfo.data.cutoff, handle_as_slow_query=qinfo.data.treat_as_slow_query)
@@ -193,36 +189,8 @@ async def query_submit(amodel: ConcActionModel, req: KRequest, resp: KResponse):
 
 
 async def _get_conc_cache_status(amodel: ConcActionModel):
-    cache_map = plugins.runtime.CONC_CACHE.instance.get_mapping(amodel.corp)
-    q = tuple(amodel.args.q)
-    corp_cache_key = amodel.corp.cache_key
-    corpus_info = await amodel.get_corpus_info(amodel.corp.corpname)
-
-    try:
-        cache_status = await cache_map.get_calc_status(corp_cache_key, q, amodel.args.cutoff)
-        if cache_status is None:  # conc is not cached nor calculated
-            raise NotFoundException('Concordance calculation is lost')
-        elif not cache_status.finished and cache_status.task_id:
-            # we must also test directly a respective task as it might have been killed
-            # and thus failed to store info to cache metadata
-            worker = calc_backend_client(settings)
-            err = worker.get_task_error(cache_status.task_id)
-            if err is not None:
-                raise err
-        elif cache_status.normalized_error is not None:
-            raise cache_status.normalized_error
-        return dict(
-            finished=cache_status.finished,
-            concsize=cache_status.concsize,
-            fullsize=cache_status.fullsize,
-            relconcsize=cache_status.relconcsize,
-            arf=cache_status.arf)
-    except CalcTaskNotFoundError as ex:
-        await cancel_conc_task(cache_map, corp_cache_key, q, amodel.args.cutoff)
-        raise NotFoundException(f'Concordance calculation is lost: {ex}')
-    except Exception as ex:
-        await cancel_conc_task(cache_map, corp_cache_key, q, amodel.args.cutoff)
-        raise ex
+    status = await amodel.search_backend.conc.get_calc_status(amodel.corp, amodel.args.q, amodel.args.cutoff)
+    return asdict(status)
 
 
 @bp.route('/get_conc_cache_status')
@@ -280,7 +248,7 @@ async def view_conc(
     try:
         lastop_form = amodel.get_from_active_q_data('lastop_form', {})
         treat_as_slow = lastop_form.get('treat_as_slow_query')
-        conc = await get_conc(
+        conc = await amodel.search_backend.conc.get_conc(
             corp=amodel.corp, user_id=user_id, q=amodel.args.q,
             fromp=amodel.args.fromp, pagesize=amodel.args.pagesize, asnc=asnc,
             cutoff=amodel.args.cutoff, handle_as_slow_query=treat_as_slow)
@@ -299,7 +267,7 @@ async def view_conc(
                     amodel.plugin_ctx, corpus_info.tokens_linking.providers,
                     [amodel.args.corpname] + amodel.args.align)
 
-            kwic = Kwic(amodel.corp, conc, await amodel.get_all_corp_merged_posattrs())
+            kwic = amodel.search_backend.conc.kwic(amodel.corp, conc, await amodel.get_all_corp_merged_posattrs())
 
             out['Sort_idx'] = kwic.get_sort_idx(q=amodel.args.q, pagesize=amodel.args.pagesize)
             out.update(asdict(kwic.kwicpage(kwic_args)))
@@ -460,7 +428,7 @@ async def restore_conc(amodel: ConcActionModel, req: KRequest, resp: KResponse):
     treat_as_slow = lastop_form.get('treat_as_slow_query', False)
     out['treat_as_slow_query'] = treat_as_slow
     try:
-        conc = await get_conc(
+        conc = await amodel.search_backend.conc.get_conc(
             corp=amodel.corp, user_id=amodel.session_get('user', 'id'), q=amodel.args.q,
             fromp=amodel.args.fromp, pagesize=amodel.args.pagesize, asnc=True,
             cutoff=amodel.args.cutoff, handle_as_slow_query=treat_as_slow)
@@ -477,7 +445,7 @@ async def restore_conc(amodel: ConcActionModel, req: KRequest, resp: KResponse):
                 kwic_args.internal_attrs = await tl.get_required_attrs(
                     amodel.plugin_ctx, corpus_info.tokens_linking.providers,
                     [amodel.args.corpname] + amodel.args.align)
-            kwic = Kwic(amodel.corp, conc, await amodel.get_all_corp_merged_posattrs())
+            kwic = amodel.search_backend.conc.kwic(amodel.corp, conc, await amodel.get_all_corp_merged_posattrs())
             out['Sort_idx'] = kwic.get_sort_idx(q=amodel.args.q, pagesize=amodel.args.pagesize)
             out.update(asdict(kwic.kwicpage(kwic_args)))
             out.update(await amodel.get_conc_sizes(conc))
@@ -1112,12 +1080,12 @@ async def ajax_reedit_line_selection(amodel: ConcActionModel, req: KRequest, res
 @bp.route('/ajax_get_first_line_select_page')
 @http_action(return_type='json', action_model=ConcActionModel)
 async def ajax_get_first_line_select_page(amodel: ConcActionModel, req: KRequest, resp: KResponse):
-    conc = await get_conc(
+    conc = await amodel.search_backend.conc.get_conc(
         corp=amodel.corp, user_id=amodel.session_get('user', 'id'),
         q=amodel.args.q, fromp=amodel.args.fromp, pagesize=amodel.args.pagesize,
         asnc=False, cutoff=amodel.args.cutoff)
     amodel.apply_linegroups(conc)
-    kwic = Kwic(amodel.corp, conc, await amodel.get_all_corp_merged_posattrs())
+    kwic = amodel.search_backend.conc.kwic(amodel.corp, conc, await amodel.get_all_corp_merged_posattrs())
     return {'first_page': int((kwic.get_groups_first_line() - 1) / amodel.args.pagesize) + 1}
 
 
@@ -1197,7 +1165,7 @@ async def get_adhoc_subcorp_size(amodel: ConcActionModel, req: KRequest, resp: K
         query = 'aword,[] within {}'.format(
             ' '.join('<{0} {1} />'.format(k, v) for k, v in tt_query))
         amodel.args.q = [query]
-        conc = await get_conc(
+        conc = await amodel.search_backend.conc.get_conc(
             corp=amodel.corp, user_id=amodel.session_get('user', 'id'), q=amodel.args.q,
             fromp=amodel.args.fromp, pagesize=amodel.args.pagesize, asnc=0)
         return dict(total=conc.fullsize() if conc else None)
@@ -1273,11 +1241,11 @@ async def saveconc(amodel: ConcActionModel, req: KRequest[SaveConcArgs], resp: K
         corpus_info = await amodel.get_corpus_info(amodel.args.corpname)
         amodel.apply_viewmode(corpus_info.sentence_struct)
 
-        conc = await get_conc(
+        conc = await amodel.search_backend.conc.get_conc(
             corp=amodel.corp, user_id=req.session_get('user', 'id'), q=amodel.args.q, fromp=amodel.args.fromp,
             pagesize=amodel.args.pagesize, asnc=False, cutoff=amodel.args.cutoff)
         amodel.apply_linegroups(conc)
-        kwic = Kwic(amodel.corp, conc, await amodel.get_all_corp_merged_posattrs())
+        kwic = amodel.search_backend.conc.kwic(amodel.corp, conc, await amodel.get_all_corp_merged_posattrs())
         conc.switch_aligned(os.path.basename(amodel.args.corpname))
 
         if len(amodel.args.align) == 0 and conc.size() < MAX_SINGLE_CHUNK_SAVE_CONC_SIZE:

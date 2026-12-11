@@ -18,10 +18,19 @@
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import FrozenSet
+from typing import TYPE_CHECKING, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 from action.errors import UserReadableException
 from dataclasses_json import dataclass_json
+
+if TYPE_CHECKING:
+    from conclib.abstract import AbstractConcordance
+    from corplib.abstract import AbstractKCorpus
+    from kwiclib.common import AbstractKwic
+
+# a concordance "recipe" - KonText's chain of concordance operations
+# (e.g. ('aword,[lemma="dog"]', 'p0 0 1 [tag="J.*"]', 's word/i 1<0'))
+ConcQuery = Sequence[str]
 
 BACKEND_MANATEE = 'manatee'
 BACKEND_FQS = 'fqs'
@@ -86,6 +95,92 @@ class BackendCapabilities:
         return ans
 
 
+@dataclass
+class ConcCalcStatus:
+    """
+    Status of a concordance calculation as reported to the client
+    """
+    finished: bool
+    concsize: int
+    fullsize: int
+    relconcsize: float
+    arf: Optional[float]
+
+
+class ConcordanceService(ABC):
+    """
+    ConcordanceService calculates, caches and reads concordances.
+    A concordance is always fully described by its query chain (q)
+    which allows any implementation to (re)calculate it if needed.
+    """
+
+    @abstractmethod
+    async def get_conc(
+            self,
+            corp: 'AbstractKCorpus',
+            user_id: int,
+            q: Optional[ConcQuery] = None,
+            fromp: int = 0,
+            pagesize: int = 0,
+            asnc: int = 0,
+            handle_as_slow_query: bool = False,
+            cutoff: int = 0) -> 'AbstractConcordance':
+        """
+        Get (from cache) or calculate a concordance.
+
+        Args:
+            corp: a respective corpus
+            user_id: database user ID
+            q: a query chain
+            fromp: a page offset (along with pagesize, it determines how much
+                of the result must be available before the function returns)
+            pagesize: a page size in lines
+            asnc: level of asynchronicity
+                0 = wait for the whole concordance
+                1 = wait for a minimal readable concordance and continue in background
+                2 = return an "initial" (empty) concordance and calculate in background
+            handle_as_slow_query: force background processing
+            cutoff: max. concordance size (0 = unlimited)
+        """
+        pass
+
+    @abstractmethod
+    async def require_existing_conc(
+            self, corp: 'AbstractKCorpus', q: ConcQuery, cutoff: int) -> 'AbstractConcordance':
+        """
+        Load an already calculated (finished) concordance. It is used by
+        functions working on top of concordances (freqs, colls,...).
+
+        Raises:
+            ConcNotFoundException: the concordance must be calculated first
+                (this triggers the client's "restore_conc" flow)
+            UnreadableConcordanceException: the concordance is not ready yet or it has failed
+        """
+        pass
+
+    @abstractmethod
+    async def get_calc_status(self, corp: 'AbstractKCorpus', q: ConcQuery, cutoff: int) -> ConcCalcStatus:
+        """
+        Get a status of a (possibly running) concordance calculation.
+
+        Raises:
+            NotFoundException: no such calculation found
+            any calculation error
+        """
+        pass
+
+    @abstractmethod
+    def kwic(
+            self,
+            corp: 'AbstractKCorpus',
+            conc: 'AbstractConcordance',
+            all_corp_merged_posattrs: Dict[str, List[Tuple[str, bool]]]) -> 'AbstractKwic':
+        """
+        Create a KWIC lines producer for a concordance
+        """
+        pass
+
+
 class SearchBackend(ABC):
     """
     SearchBackend represents a search engine serving one or more corpora.
@@ -103,6 +198,11 @@ class SearchBackend(ABC):
     @property
     @abstractmethod
     def capabilities(self) -> BackendCapabilities:
+        pass
+
+    @property
+    @abstractmethod
+    def conc(self) -> ConcordanceService:
         pass
 
     def require(self, feature: str):
