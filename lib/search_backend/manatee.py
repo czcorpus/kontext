@@ -170,7 +170,7 @@ class ManateeDetailService(DetailService):
 
 class ManateeTextTypesService(TextTypesService):
 
-    def values(self, corp, subcorpattrs, maxlistsize, shrink_list=(), collator_locale=None):
+    async def values(self, corp, subcorpattrs, maxlistsize, shrink_list=(), collator_locale=None):
         import corplib
         return corplib.texttype_values(
             corp=corp, subcorpattrs=subcorpattrs, maxlistsize=maxlistsize, shrink_list=shrink_list,

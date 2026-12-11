@@ -11,6 +11,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -24,6 +25,7 @@ try:
         UnsupportedConcOperation, translate_filter, translate_ops, translate_sort)
     from search_backend.fqs.corpus import FqsKCorpus, PandoCorpusInfo
     from search_backend.fqs.kwic import KwicViewLines
+    from search_backend.fqs.texttypes import FqsTextTypesService
     IMPORT_ERROR = None
 except ImportError as ex:  # e.g. Manatee not installed (kwiclib)
     IMPORT_ERROR = ex
@@ -116,6 +118,32 @@ class FqsBackendTest(unittest.TestCase):
             (27, 1, 22, 0, ['A01']))
         self.assertEqual(lines.get_kwic(), [' jury', '{col0 coll}'])
         self.assertFalse(lines.nextline())
+
+    def test_texttypes(self):
+        class StubClient:
+            def __init__(self):
+                self.calls = []
+
+            async def get(self, corpus, path, params=None, user_id=None):
+                self.calls.append(('GET', path))
+                return {'values': [{'value': 'b', 'count': 2}, {'value': 'a', 'count': 1}]}
+
+            async def post(self, corpus, path, body, user_id=None):
+                self.calls.append(('POST', body['cql']))
+                return {'rows': [{'key': 'a', 'count': 10}, {'key': 'b', 'count': 20}]}
+
+        client = StubClient()
+        svc = FqsTextTypesService(client)
+        ans = asyncio.run(svc.values(self.corp, 'doc.id,doc.year', 2))
+        self.assertEqual(
+            [[(a['name'], [v['v'] for v in a.get('Values', [])]) for a in line['Line']] for line in ans],
+            [[('doc.id', [])], [('doc.year', ['a', 'b'])]])  # doc.id has 3 values > maxlistsize => text box
+        self.assertEqual(client.calls, [('GET', '/values/doc_year')])
+        freq = svc.norms_calc(self.corp, 'doc', 'freq')
+        tokens = svc.norms_calc(self.corp, 'doc', 'tokens')
+        self.assertEqual(asyncio.run(freq.compute_norm('year', 'b')), 2)
+        self.assertEqual(asyncio.run(tokens.compute_norm('year', 'b')), 20)
+        self.assertEqual(client.calls[-1], ('POST', 'A = []; count A by doc_year'))
 
     def test_jwt(self):
         token = make_jwt('s3cret', {'role': 'user', 'exp': 1})

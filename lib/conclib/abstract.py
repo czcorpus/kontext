@@ -68,6 +68,13 @@ class AbstractConcordance(ABC):
         """
         pass
 
+    def switch_aligned(self, corpname: str):
+        """
+        Make an aligned corpus (or the original one) the current one
+        (for engines supporting aligned corpora).
+        """
+        pass
+
     @property
     def is_initial(self) -> bool:
         """

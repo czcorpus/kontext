@@ -42,6 +42,7 @@ from ..abstract import (
 from .client import PandoClient, PandoClientConf
 from .conc import SUPPORTED_OPS, FqsConcordanceService
 from .corpus import INFO_CACHE_TTL_SECS, FqsKCorpus, PandoCorpusInfo
+from .texttypes import FqsTextTypesService
 
 SETTINGS_SECTION = 'search_backends'
 
@@ -91,6 +92,7 @@ class FqsBackend(SearchBackend):
     def __init__(self, conf: PandoClientConf):
         self._client = PandoClient(conf)
         self._conc = FqsConcordanceService(self._client)
+        self._texttypes = FqsTextTypesService(self._client)
         self._corp_info_cache: Dict[str, Tuple[float, PandoCorpusInfo]] = {}
 
     @property
@@ -132,7 +134,7 @@ class FqsBackend(SearchBackend):
 
     @property
     def texttypes(self) -> TextTypesService:
-        return _Unsupported('texttypes')
+        return self._texttypes
 
     @property
     def subcorpora(self) -> SubcorpusService:

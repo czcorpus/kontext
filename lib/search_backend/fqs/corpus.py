@@ -103,10 +103,10 @@ class FqsKCorpus(AbstractKCorpus):
             'DEFAULTATTR': 'word' if 'word' in info.posattrs else (info.posattrs[0] if info.posattrs else ''),
             'DOCSTRUCTURE': doc_struct,
             'FULLREF': ','.join(doc_attrs),
-            'SHORTREF': f'={doc_attrs[0]}' if doc_attrs else '',
+            'SHORTREF': doc_struct,  # as Manatee's default (refs like 'doc#12')
             'SUBCORPATTRS': ','.join(info.structattrs),
             'FREQTTATTRS': '',
-            'STRUCTCTX': 's' if 's' in info.structs else (doc_struct or ''),
+            'STRUCTCTX': doc_struct,
             'WRAPDETAIL': '',
             'MAXCONTEXT': '0',
             'MAXDETAIL': '0',

@@ -333,7 +333,7 @@ class TextTypesService(ABC):
     """
 
     @abstractmethod
-    def values(
+    async def values(
             self,
             corp: 'AbstractKCorpus',
             subcorpattrs: str,

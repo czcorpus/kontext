@@ -21,7 +21,7 @@ import logging
 import os
 from array import array
 from functools import cmp_to_key
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 import aiofiles
 import aiofiles.os
@@ -241,6 +241,30 @@ def texttype_values(
     !!! TODO !!!
 
     """
+    return build_texttype_values(
+        corp, subcorpattrs, maxlistsize, shrink_list, collator_locale,
+        attr_size=lambda n: corp.get_attr(n).id_range(),
+        attr_values=lambda n: _manatee_attr_values(corp, n))
+
+
+def _manatee_attr_values(corp: AbstractKCorpus, name: str) -> List[str]:
+    attr = corp.get_attr(name)
+    return [attr.id2str(i) for i in range(attr.id_range())]
+
+
+def build_texttype_values(
+        corp: AbstractKCorpus,
+        subcorpattrs: str,
+        maxlistsize: int,
+        shrink_list: Union[Tuple[str, ...], List[str]],
+        collator_locale: Optional[str],
+        attr_size: Callable[[str], int],
+        attr_values: Callable[[str], List[str]]
+) -> List[Dict[str, Any]]:
+    """
+    An engine-independent part of texttype_values. Attribute sizes (number of unique values)
+    and values are obtained via provided functions.
+    """
     if subcorpattrs == '#':
         return []
     attrlines = []
@@ -253,7 +277,6 @@ def texttype_values(
         for n in subcorpline.split('|'):
             if n in ('', '#'):
                 continue
-            attr = corp.get_attr(n)
             attrval = {
                 'name': n,
                 'label': corp.get_conf(f'{n}.LABEL') or n,
@@ -265,28 +288,26 @@ def texttype_values(
             multisep = corp.get_conf(f'{n}.MULTISEP')
             is_multival = corp.get_conf(f'{n}.MULTIVAL') in ('y', 'yes')
             if (not hsep and (corp.get_conf(f'{n}.TEXTBOXLENGTH')
-                              or attr.id_range() > maxlistsize or n in shrink_list)):
+                              or attr_size(n) > maxlistsize or n in shrink_list)):
                 attrval['textboxlength'] = (corp.get_conf(f'{n}.TEXTBOXLENGTH') or 24)
             else:  # list of values
                 if conf_bool(corp.get_conf(f'{n}.NUMERIC')):
                     vals = []
-                    for i in range(attr.id_range()):
+                    for v in attr_values(n):
                         try:
-                            vals.append({'v': int(attr.id2str(i))})
+                            vals.append({'v': int(v)})
                         except ValueError:
-                            vals.append({'v': attr.id2str(i)})
+                            vals.append({'v': v})
                 elif hsep:  # hierarchical
-                    vals = [{'v': attr.id2str(i)}
-                            for i in range(attr.id_range())
-                            if multisep not in attr.id2str(i)]
+                    vals = [{'v': v} for v in attr_values(n) if multisep not in v]
                 else:
                     if is_multival:
-                        raw_vals = [attr.id2str(i).split(multisep) for i in range(attr.id_range())]
+                        raw_vals = [v.split(multisep) for v in attr_values(n)]
                         vals = [{'v': x}
                                 for x in sorted(set([s for subl in raw_vals for s in subl]))]
                     else:
 
-                        vals = [{'v': attr.id2str(i)} for i in range(attr.id_range())]
+                        vals = [{'v': v} for v in attr_values(n)]
 
                 if hsep:  # hierarchical
                     attrval['hierarchical'] = hsep
