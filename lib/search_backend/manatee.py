@@ -51,6 +51,11 @@ class ManateeConcordanceService(ConcordanceService):
         from bgcalc.conc import require_existing_conc
         return await require_existing_conc(corp=corp, q=q, cutoff=cutoff)
 
+    async def get_stored_size(self, corp, q, cutoff):
+        import plugins
+        cache_map = plugins.runtime.CONC_CACHE.instance.get_mapping(corp)
+        return await cache_map.get_stored_size(corp.cache_key, tuple(q), cutoff)
+
     async def get_calc_status(self, corp, q: ConcQuery, cutoff: int) -> ConcCalcStatus:
         import plugins
         import settings
@@ -151,7 +156,7 @@ class ManateeCollService(CollService):
 
 class ManateeDetailService(DetailService):
 
-    def detail_context(
+    async def detail_context(
             self, corp, pos, hitlen=1, detail_left_ctx=40, detail_right_ctx=40, attrs=None, structs='',
             detail_ctx_incr=60):
         import conclib
@@ -159,11 +164,11 @@ class ManateeDetailService(DetailService):
             corp=corp, pos=pos, hitlen=hitlen, detail_left_ctx=detail_left_ctx, detail_right_ctx=detail_right_ctx,
             attrs=attrs, structs=structs, detail_ctx_incr=detail_ctx_incr)
 
-    def full_ref(self, corp, pos):
+    async def full_ref(self, corp, pos):
         import conclib
         return conclib.get_full_ref(corp=corp, pos=pos)
 
-    def matching_structattr(self, corp, struct, attr, val, search_attr):
+    async def matching_structattr(self, corp, struct, attr, val, search_attr):
         import corplib
         return corplib.matching_structattr(corp, struct, attr, val, search_attr)
 

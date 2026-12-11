@@ -30,6 +30,7 @@ program (Pando caches query results and sort indexes, so a replay is cheap):
 Queries are read in Pando's "manatee-cql" dialect.
 """
 
+import logging
 import re
 import zlib
 from dataclasses import dataclass, field
@@ -38,7 +39,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from conclib.abstract import AbstractConcordance
 
 from ..abstract import ConcCalcStatus, ConcordanceService, ConcQuery, UnsupportedBackendFeature
-from .client import PandoClient
+from .client import PandoClient, PandoError
 from .corpus import FqsKCorpus, posattr_to_pando
 
 DIALECT = 'manatee-cql'
@@ -340,6 +341,16 @@ class FqsConcordanceService(ConcordanceService):
             fullsize=size,
             relconcsize=1000000.0 * size / corp.search_size if corp.search_size else 0,
             arf=None)
+
+    async def get_stored_size(self, corp, q, cutoff):
+        # Pando does not keep concordances but it caches results so asking again is cheap
+        try:
+            recipe = translate_ops(q, corp)
+            size, _ = await self.fetch_size(corp, recipe, True)
+        except (UnsupportedBackendFeature, PandoError) as ex:
+            logging.getLogger(__name__).warning(f'Failed to get size of concordance {q}: {ex}')
+            return None, None
+        return size, size
 
     def kwic(self, corp, conc, all_corp_merged_posattrs):
         from .kwic import FqsKwic

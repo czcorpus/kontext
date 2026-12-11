@@ -223,6 +223,22 @@ class PandoClient:
                 headers=self._headers(user_id)) as resp:
             return await self._process(resp)
 
+    async def fqs_catalog_entry(self, corpus_id: str) -> Optional[Dict[str, Any]]:
+        """
+        Get the FQS catalogue entry of a corpus (label, languages, ...). For corpora
+        served directly by a pando-server, None is returned.
+        """
+        base, is_fqs = self._target(corpus_id)
+        if not is_fqs:
+            return None
+        async with self._http_session().get(
+                f'{base}/corpora', params={'q': corpus_id}, headers=self._headers(None)) as resp:
+            ans = await self._process(resp)
+        for item in ans.get('corpora', []):
+            if item.get('id') == corpus_id:
+                return item
+        return None
+
     async def close(self):
         for sess in self._sessions.values():
             if not sess.closed:

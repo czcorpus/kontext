@@ -24,6 +24,7 @@ try:
     from search_backend.fqs.conc import (
         UnsupportedConcOperation, translate_filter, translate_ops, translate_sort)
     from search_backend.fqs.corpus import FqsKCorpus, PandoCorpusInfo
+    from search_backend.fqs.detail import FqsDetailService
     from search_backend.fqs.kwic import KwicViewLines
     from search_backend.fqs.texttypes import FqsTextTypesService
     IMPORT_ERROR = None
@@ -142,6 +143,43 @@ class FqsBackendTest(unittest.TestCase):
         self.assertEqual(asyncio.run(freq.compute_norm('year', 'b')), 2)
         self.assertEqual(asyncio.run(tokens.compute_norm('year', 'b')), 20)
         self.assertEqual(client.calls[-1], ('POST', 'A = []; count A by doc_year'))
+
+    def test_detail(self):
+        class StubClient:
+            def __init__(self):
+                self.calls = []
+
+            async def get(self, corpus, path, params=None, user_id=None):
+                self.calls.append(params)
+                pos, left, right = params['pos'], params['left'], params['right']
+                ans = {
+                    'left': ' '.join(f'w{i}' for i in range(pos - left, pos)),
+                    'match': f'w{pos}',
+                    'right': ' '.join(f'w{i}' for i in range(pos + 1, pos + 1 + right))}
+                if params.get('regions'):
+                    ans['regions'] = {'doc': {'id': 'd1'}}
+                return ans
+
+            async def post(self, corpus, path, body, user_id=None):
+                self.calls.append(body['cql'])
+                return {'rows': [{'key': 'b', 'count': 2}, {'key': 'a', 'count': 1}]}
+
+        client = StubClient()
+        svc = FqsDetailService(client)
+        ans = asyncio.run(svc.detail_context(self.corp, 10, hitlen=1, detail_left_ctx=2, detail_right_ctx=3))
+        self.assertEqual(ans['content'], [
+            {'str': 'w8 w9', 'class': ''}, {'str': 'w10', 'class': 'coll'}, {'str': 'w11 w12 w13', 'class': ''}])
+        self.assertEqual(ans['expand_left_args'], {'pos': 10, 'detail_left_ctx': 62, 'detail_right_ctx': 3})
+        ans = asyncio.run(svc.detail_context(self.corp, 1, hitlen=3, detail_left_ctx=5, detail_right_ctx=1))
+        self.assertEqual(ans['content'], [
+            {'str': 'w0', 'class': ''}, {'str': 'w1 w2 w3', 'class': 'coll'}, {'str': 'w4', 'class': ''}])
+        self.assertEqual(ans['expand_right_args'], {'pos': 1, 'hitlen': 3, 'detail_left_ctx': 1, 'detail_right_ctx': 61})
+        ans = asyncio.run(svc.full_ref(self.corp, 5))
+        self.assertEqual(ans['Refs'], [{'name': 'doc.id', 'val': 'd1'}, {'name': 'doc.year', 'val': ''}])
+        self.assertEqual(ans['doc_id'], 'd1')
+        ans = asyncio.run(svc.matching_structattr(self.corp, 'doc', 'year', '20"01', 'id'))
+        self.assertEqual(ans, (['a', 'b'], 3, 3))
+        self.assertEqual(client.calls[-1], 'A = <doc year="20\\"01">[]; count A by doc_id')
 
     def test_fqs_query_adapter(self):
         body = PandoClient._fqs_query_body(

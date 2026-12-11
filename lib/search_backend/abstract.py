@@ -211,6 +211,17 @@ class ConcordanceService(ABC):
         pass
 
     @abstractmethod
+    async def get_stored_size(
+            self, corp: 'AbstractKCorpus', q: ConcQuery,
+            cutoff: int) -> Union[Tuple[int, int], Tuple[None, None]]:
+        """
+        Get size and full size (the two differ for an implicitly sampled concordance)
+        of an already calculated concordance (e.g. for a description of individual
+        operations of a query chain). Returns (None, None) if the size is not known.
+        """
+        pass
+
+    @abstractmethod
     def kwic(
             self,
             corp: 'AbstractKCorpus',
@@ -280,7 +291,7 @@ class DetailService(ABC):
     """
 
     @abstractmethod
-    def detail_context(
+    async def detail_context(
             self,
             corp: 'AbstractKCorpus',
             pos: int,
@@ -297,14 +308,14 @@ class DetailService(ABC):
         pass
 
     @abstractmethod
-    def full_ref(self, corp: 'AbstractKCorpus', pos: int) -> Dict[str, Any]:
+    async def full_ref(self, corp: 'AbstractKCorpus', pos: int) -> Dict[str, Any]:
         """
         Get values of all the reference attributes (see FULLREF) for a position
         """
         pass
 
     @abstractmethod
-    def matching_structattr(
+    async def matching_structattr(
             self, corp: 'AbstractKCorpus', struct: str, attr: str, val: str,
             search_attr: str) -> Tuple[List[str], int, int]:
         """

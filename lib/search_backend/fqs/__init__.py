@@ -31,8 +31,10 @@ via pando-server). Configuration (see search_backend/__init__.py):
     </search_backends>
 """
 
+import asyncio
+import logging
 import time
-from typing import Dict, Tuple
+from typing import Dict, Optional, Tuple
 
 import settings
 
@@ -42,6 +44,7 @@ from ..abstract import (
 from .client import PandoClient, PandoClientConf
 from .conc import SUPPORTED_OPS, FqsConcordanceService
 from .corpus import INFO_CACHE_TTL_SECS, FqsKCorpus, PandoCorpusInfo
+from .detail import FqsDetailService
 from .texttypes import FqsTextTypesService
 
 SETTINGS_SECTION = 'search_backends'
@@ -93,20 +96,31 @@ class FqsBackend(SearchBackend):
         self._client = PandoClient(conf)
         self._conc = FqsConcordanceService(self._client)
         self._texttypes = FqsTextTypesService(self._client)
-        self._corp_info_cache: Dict[str, Tuple[float, PandoCorpusInfo]] = {}
+        self._detail = FqsDetailService(self._client)
+        self._corp_info_cache: Dict[str, Tuple[float, PandoCorpusInfo, Optional[str]]] = {}
 
     @property
     def client(self) -> PandoClient:
         return self._client
 
+    async def _fetch_label(self, corpname: str) -> Optional[str]:
+        try:
+            entry = await self._client.fqs_catalog_entry(corpname)
+            return entry.get('label') if entry else None
+        except Exception as ex:  # the label is not essential
+            logging.getLogger(__name__).warning(f'Failed to get FQS catalogue entry of {corpname}: {ex}')
+            return None
+
     async def get_corpus(self, corpname: str, no_cache_read: bool = False) -> FqsKCorpus:
         cached = self._corp_info_cache.get(corpname)
         if cached and not no_cache_read and time.time() - cached[0] < INFO_CACHE_TTL_SECS:
-            info = cached[1]
+            _, info, label = cached
         else:
-            info = PandoCorpusInfo(await self._client.get(corpname, '/info'))
-            self._corp_info_cache[corpname] = (time.time(), info)
-        return FqsKCorpus(corpname, info)
+            info_ans, label = await asyncio.gather(
+                self._client.get(corpname, '/info'), self._fetch_label(corpname))
+            info = PandoCorpusInfo(info_ans)
+            self._corp_info_cache[corpname] = (time.time(), info, label)
+        return FqsKCorpus(corpname, info, conf_overrides={'NAME': label} if label else None)
 
     @property
     def ident(self) -> str:
@@ -130,7 +144,7 @@ class FqsBackend(SearchBackend):
 
     @property
     def detail(self) -> DetailService:
-        return _Unsupported('detail')
+        return self._detail
 
     @property
     def texttypes(self) -> TextTypesService:
