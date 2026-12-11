@@ -44,7 +44,6 @@ from action.props import ActionProps
 from action.response import KResponse
 from conclib import ConcDescJsonItem
 from conclib.common import KConc
-from conclib.search import get_conc
 from main_menu.model import MainMenu
 from plugin_types.corparch.corpus import CorpusInfo
 from plugin_types.subc_storage import SubcListFilterArgs
@@ -609,7 +608,7 @@ class ConcActionModel(CorpusActionModel):
                 return dict(concsize=concsize, sampled_size=0, relconcsize=0, fullsize=fullsize,
                             finished=conc.finished())
         if sampled_size:
-            orig_conc = await get_conc(
+            orig_conc = await self.search_backend.conc.get_conc(
                 corp=self.corp, user_id=self.session_get('user', 'id'),
                 q=self.args.q[:i], fromp=self.args.fromp, pagesize=self.args.pagesize, asnc=False)
             concsize = orig_conc.size()

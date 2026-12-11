@@ -27,13 +27,10 @@ from action.errors import ImmediateRedirectException
 from action.krequest import KRequest
 from action.model.wordlist import WordlistActionModel, WordlistError
 from action.response import KResponse, bytes_stream
-from bgcalc import calc_backend_client
 from bgcalc.errors import BgCalcError
-from bgcalc.freqs import build_arf_db, build_arf_db_status
 from bgcalc.task import AsyncTaskStatus
 from bgcalc.wordlist import make_wl_query, require_existing_wordlist
 from bgcalc.wordlist.errors import WordlistResultNotFound
-from corplib.errors import MissingSubCorpFreqFile
 from main_menu import MainMenu
 from sanic import Blueprint
 
@@ -55,27 +52,19 @@ async def form(amodel: WordlistActionModel, _: KRequest, __: KResponse):
 
 
 async def create_result(amodel: WordlistActionModel, form_args: WordlistFormArgs):
-    worker = calc_backend_client(settings)
+    amodel.search_backend.require('wordlist')
     ans = dict(
         corpname=amodel.args.corpname, usesubcorp=amodel.args.usesubcorp, freq_files_avail=True, subtasks=[])
-    async_res = await worker.send_task(
-        'get_wordlist', object.__class__,
-        args=(amodel.corp.portable_ident, form_args.to_dict(), amodel.corp.size))
-    bg_result = await async_res.get()
-    if isinstance(bg_result, MissingSubCorpFreqFile):
-        data_calc = await build_arf_db(
-            amodel.session_get('user', 'id'), amodel.corp, form_args.wlattr)
-        if type(data_calc) is list:
-            for subtask in data_calc:
-                # TODO get rid of private method
-                await amodel.store_async_task(subtask)
-                ans['subtasks'].append(subtask.to_dict())
-            ans['freq_files_avail'] = False
-        else:
-            # TODO we should join the current calculation here instead of throwing an error
-            raise WordlistError('The data calculation is already running')
-    elif isinstance(bg_result, Exception):
-        raise bg_result
+    calc_result = await amodel.search_backend.wordlist.calculate(
+        amodel.corp, form_args, amodel.session_get('user', 'id'))
+    if calc_result.aux_data_calc_running:
+        # TODO we should join the current calculation here instead of throwing an error
+        raise WordlistError('The data calculation is already running')
+    for subtask in calc_result.aux_data_tasks:
+        # TODO get rid of private method
+        await amodel.store_async_task(subtask)
+        ans['subtasks'].append(subtask.to_dict())
+    ans['freq_files_avail'] = calc_result.aux_data_avail
     # TODO get rid of private variable
     amodel.set_curr_wlform_args(form_args)
 
@@ -103,14 +92,12 @@ async def submit(amodel: WordlistActionModel, req: KRequest, _: KResponse):
     access_level=2, template='wordlist/restore.html', page_model='restoreWordlist',
     mutates_result=True, action_log_mapper=log_mapping.wordlist, action_model=WordlistActionModel)
 async def restore(amodel: WordlistActionModel, req: KRequest, _: KResponse):
-    worker = calc_backend_client(settings)
-    async_res = await worker.send_task(
-        'get_wordlist', object.__class__,
-        args=(amodel.corp.portable_ident, amodel.curr_wlform_args.to_dict(), amodel.corp.size))
+    amodel.search_backend.require('wordlist')
+    task = await amodel.search_backend.wordlist.submit(amodel.corp, amodel.curr_wlform_args)
 
     async def on_query_store(query_ids, history_ts, resp):
         async_task = AsyncTaskStatus(
-            status=async_res.status, ident=async_res.id,
+            status=task.status, ident=task.ident,
             category=AsyncTaskStatus.CATEGORY_WORDLIST,
             label=query_ids[0],
             args=dict(query_id=query_ids[0], last_update=time.time()),
@@ -287,4 +274,4 @@ async def process(amodel: WordlistActionModel, req: KRequest, _: KResponse):
             tr = worker.AsyncResult(t)
             if tr.status == 'FAILURE':
                 raise BgCalcError(f'Task {t} failed')
-    return {'status': await build_arf_db_status(amodel.corp, req.args.get('attrname', ''))}
+    return {'status': await amodel.search_backend.wordlist.aux_data_status(amodel.corp, req.args.get('attrname', ''))}

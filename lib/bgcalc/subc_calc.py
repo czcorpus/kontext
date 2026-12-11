@@ -32,6 +32,10 @@ class EmptySubcorpusException(Exception):
 
 
 class CreateSubcorpusTask:
+    """
+    A worker part of Manatee subcorpus creation
+    (see search_backend.manatee.ManateeSubcorpusService).
+    """
 
     def __init__(self, author: UserInfo):
         self._author = author

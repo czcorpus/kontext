@@ -35,12 +35,9 @@ from action.krequest import KRequest
 from action.model.concordance import ConcActionModel
 from action.model.user import UserActionModel
 from action.response import KResponse
-from bgcalc.freqs import calculate_freq2d, calculate_freqs
 from bgcalc.freqs.types import Freq2DCalcArgs, FreqCalcArgs
-from bgcalc.conc import require_existing_conc
 from conclib.errors import ConcNotFoundException, ConcordanceQueryParamsError
 from conclib.freq import MLFreqArgs, multi_level_crit
-from conclib.search import get_conc
 from main_menu import MainMenu
 from sanic import Blueprint
 from strings import escape_attr_val
@@ -82,7 +79,7 @@ async def freqs(amodel: ConcActionModel, req: KRequest[GeneralFreqArgs], resp: K
     Alternatively, 'freqml', 'freqtt' actions can be used for more high-level access.
     """
     try:
-        await require_existing_conc(amodel.corp, amodel.args.q, amodel.args.cutoff)
+        await amodel.search_backend.conc.require_existing_conc(amodel.corp, amodel.args.q, amodel.args.cutoff)
         ans = await _freqs(
             amodel,
             req,
@@ -126,7 +123,7 @@ async def shared_freqs(amodel: ConcActionModel, req: KRequest[SharedFreqArgs], r
     Alternatively, 'freqml', 'freqtt' actions can be used for more high-level access.
     """
     try:
-        await require_existing_conc(amodel.corp, amodel.args.q, amodel.args.cutoff)
+        await amodel.search_backend.conc.require_existing_conc(amodel.corp, amodel.args.q, amodel.args.cutoff)
         ans = await _freqs(
             amodel,
             req,
@@ -209,7 +206,8 @@ async def _freqs(
         freq_sort=freq_sort if freq_sort else 'freq',  # making sure it is always set for consistent caching
         rel_mode=rel_mode,
         collator_locale=corp_info.collator_locale)
-    calc_result = await calculate_freqs(args)
+    amodel.search_backend.require('freqs')
+    calc_result = await amodel.search_backend.freqs.calculate(args)
     result.update(
         fcrit=[dict(n=f, label=f.split(' ', 1)[0]) for f in fcrit],
         fcrit_async=[dict(n=f, label=f.split(' ', 1)[0]) for f in fcrit_async],
@@ -293,7 +291,7 @@ async def _freqs(
         freq = calc_result['conc_size'] - errs - corrs
         if freq > 0 and err_block > -1 and corr_block > -1:
             pfilter = {'q': 'p0 0 1 ([] within ! <err/>) within ! <corr/>'}
-            cc = await get_conc(
+            cc = await amodel.search_backend.conc.get_conc(
                 corp=amodel.corp, user_id=req.session_get('user', 'id'),
                 q=amodel.args.q + [pfilter[0][1]], fromp=amodel.args.fromp,
                 pagesize=amodel.args.pagesize, asnc=False)
@@ -372,7 +370,7 @@ async def _freqml(amodel: ConcActionModel, req: KRequest[MLFreqRequestArgs], res
     mapped_args=MLFreqRequestArgs)
 async def freqml(amodel: ConcActionModel, req: KRequest[MLFreqRequestArgs], resp: KResponse):
     try:
-        await require_existing_conc(amodel.corp, amodel.args.q, amodel.args.cutoff)
+        await amodel.search_backend.conc.require_existing_conc(amodel.corp, amodel.args.q, amodel.args.cutoff)
         return await _freqml(amodel, req, resp)
     except ConcNotFoundException:
         amodel.go_to_restore_conc('freqml')
@@ -418,7 +416,8 @@ async def _freqct(amodel: ConcActionModel, req: KRequest, resp: KResponse, max_r
         fcrit=f'{amodel.args.ctfcrit1} {amodel.args.ctfcrit2}',
         max_result_size=max_result_size)
     try:
-        freq_data = await calculate_freq2d(args)
+        amodel.search_backend.require('freqs')
+        freq_data = await amodel.search_backend.freqs.calculate_2d(args)
     except UserReadableException as ex:
         freq_data = dict(data=[], full_size=0)
         resp.add_system_message('error', str(ex))
@@ -447,7 +446,7 @@ async def freqct(amodel: ConcActionModel, req: KRequest, resp: KResponse):
     no_anonym_acc = settings.get_bool('global', 'no_anonymous_access', False)
     max_result_size = CT_MAX_RESULT_SIZE_UNLIMITED if no_anonym_acc else CT_MAX_RESULT_SIZE_LIMITED
     try:
-        await require_existing_conc(amodel.corp, amodel.args.q, amodel.args.cutoff)
+        await amodel.search_backend.conc.require_existing_conc(amodel.corp, amodel.args.q, amodel.args.cutoff)
         return await _freqct(amodel, req, resp, max_result_size)
     except ConcNotFoundException:
         amodel.go_to_restore_conc('freqct')

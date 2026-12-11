@@ -17,11 +17,9 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
-import os
 from dataclasses import asdict
 from typing import Any, Dict, List, Optional, Tuple
 
-import bgcalc
 import plugins
 import settings
 from action.argmapping.subcorpus import (
@@ -30,7 +28,7 @@ from action.errors import FunctionNotSupported, UserReadableException
 from action.model.corpus import CorpusActionModel
 from bgcalc.task import AsyncTaskStatus
 from corplib.abstract import create_new_subc_ident
-from corplib.subcorpus import KSubcorpus, create_subcorpus
+from corplib.subcorpus import KSubcorpus
 from texttypes.model import TextTypeCollector
 import logging
 
@@ -115,34 +113,18 @@ class SubcorpusActionModel(CorpusActionModel):
             if not self.corp.is_draft:
                 raise UserReadableException('Cannot modify finished subcorpus', 422)
             subc_id = self.corp.portable_ident
-            full_path = os.path.join(self.subcpath, self.corp.data_path)
-            base_dir = os.path.dirname(full_path)
-            if os.path.isdir(base_dir):
-                for item in os.listdir(base_dir):
-                    os.unlink(os.path.join(base_dir, item))
+            replace_existing = True
         else:
             subc_id = await create_new_subc_ident(self.subcpath, self.corp.corpname)
-            full_path = os.path.join(self.subcpath, subc_id.data_path)
+            replace_existing = False
 
-        if tt_query and len(tt_query) == 1 and not specification.has_aligned_corpora():
-            await create_subcorpus(full_path, self.corp, tt_query[0][0], tt_query[0][1])
-            subc = await self.cf.get_corpus(subc_id, no_cache_read=True)
-            with plugins.runtime.SUBC_STORAGE as sr:
-                await sr.create(
-                    ident=subc_id.id,
-                    author=author,
-                    size=subc.search_size,
-                    public_description=specification.description,
-                    data=specification)
-        else:
-            worker = bgcalc.calc_backend_client(settings)
-            res = await worker.send_task(
-                'create_subcorpus',
-                object.__class__,
-                (author, specification, subc_id, full_path),
-                time_limit=self.TASK_TIME_LIMIT)
+        self.search_backend.require('subcorpora')
+        task = await self.search_backend.subcorpora.create(
+            corp=self.corp, subc_id=subc_id, specification=specification, tt_query=tt_query, author=author,
+            replace_existing=replace_existing, time_limit=self.TASK_TIME_LIMIT)
+        if task is not None:
             await self.store_async_task(AsyncTaskStatus(
-                status=res.status, ident=res.id, category=AsyncTaskStatus.CATEGORY_SUBCORPUS,
+                status=task.status, ident=task.ident, category=AsyncTaskStatus.CATEGORY_SUBCORPUS,
                 label=f'{self.args.corpname}/{specification.subcname}',
                 args=dict(
                     subcname=specification.subcname,

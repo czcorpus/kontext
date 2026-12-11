@@ -22,11 +22,10 @@ import hashlib
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Awaitable, List, Optional, Union
+from typing import Any, Awaitable, List, Optional, Tuple, Union
 
 import aiofiles
 from dataclasses_json import dataclass_json
-from manatee import Corpus
 from util import int2chash
 
 
@@ -81,7 +80,13 @@ async def create_new_subc_ident(subc_root: str, corpus_name: str) -> SubcorpusId
 
 class AbstractKCorpus(ABC):
     """
-    AbstractKCorpus is a generalization of any (sub)corpus.
+    AbstractKCorpus is a generalization of any (sub)corpus served by any
+    search backend (see lib/search_backend).
+
+    Only engine-independent operations belong here. Engine-specific
+    functions (e.g. access to Manatee's attribute/structure objects) are
+    provided by concrete implementations (e.g. corplib.corpus.KCorpus)
+    and should be used only by the respective backend's code.
     """
 
     @property
@@ -167,18 +172,19 @@ class AbstractKCorpus(ABC):
 
     @abstractmethod
     def get_conf(self, key: str) -> Any:
+        """
+        Get a corpus configuration value. Keys follow Manatee's registry
+        conventions (e.g. ATTRLIST, DOCSTRUCTURE, ALIGNED, [attr].LABEL)
+        for all the backends.
+        """
         pass
 
     @abstractmethod
-    def get_confpath(self, *args, **kwargs):
-        pass
-
-    @abstractmethod
-    def get_conffile(self, *args, **kwargs):
-        pass
-
-    @abstractmethod
-    def set_default_attr(self, *args, **kwargs):
+    def get_conffile(self) -> Optional[str]:
+        """
+        Get an engine-level identifier of the corpus (for Manatee,
+        this is the registry file name).
+        """
         pass
 
     @property
@@ -197,27 +203,32 @@ class AbstractKCorpus(ABC):
         pass
 
     @abstractmethod
-    def get_struct(self, *args, **kwargs):
+    def get_info(self) -> Optional[str]:
+        """
+        Get a description of the corpus as provided by the search engine
+        """
         pass
 
     @abstractmethod
-    def get_attr(self, *args, **kwargs):
+    def get_posattr_size(self, name: str) -> int:
+        """
+        Get number of distinct values of a positional attribute
+        """
         pass
 
     @abstractmethod
-    def get_info(self, *args, **kwargs):
+    def get_struct_size(self, name: str) -> int:
+        """
+        Get number of instances of a structure
+        """
         pass
 
     @abstractmethod
-    def unwrap(self) -> Corpus:
-        pass
-
-    @abstractmethod
-    def freq_dist(self, rs, crit, limit, words, freqs, norms):
-        pass
-
-    @abstractmethod
-    def filter_query(self, *args, **kwargs):
+    def get_struct_range(self, struct: str, pos: int) -> Optional[Tuple[int, int]]:
+        """
+        Get [beg, end) token positions of a structure instance containing
+        a position. Return None if there is no such instance.
+        """
         pass
 
     @property
@@ -232,14 +243,6 @@ class AbstractKCorpus(ABC):
     @property
     @abstractmethod
     def subcorpus_name(self) -> Optional[str]:
-        pass
-
-    @abstractmethod
-    def compile_arf(self, attr):
-        pass
-
-    @abstractmethod
-    def freq_precalc_file(self, attrname: str, ftype: str):
         pass
 
     @property

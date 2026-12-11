@@ -18,7 +18,9 @@ from action.errors import UserReadableException
 from search_backend import (
     BACKEND_FQS, BACKEND_MANATEE, IncompatibleBackendsError, UnsupportedBackendFeature, backend_for_corpus,
     backend_id_for_corpus, get_backend, require_same_backend)
-from search_backend.abstract import BackendCapabilities
+from search_backend.abstract import (
+    BackendCapabilities, CollService, ConcordanceService, DetailService, FreqService,
+    KeywordsService, SubcorpusService, TextTypesService, WordlistService)
 
 SECT = 'search_backends'
 
@@ -93,6 +95,36 @@ class BackendCapabilitiesTest(unittest.TestCase):
         self.assertEqual(conf['ident'], BACKEND_MANATEE)
         self.assertIsInstance(conf['capabilities']['conc_ops'], list)
         self.assertTrue(conf['capabilities']['keywords'])
+
+
+class ManateeConcordanceServiceTest(unittest.TestCase):
+
+    def test_conc_service(self):
+        svc = get_backend(BACKEND_MANATEE).conc
+        self.assertIsInstance(svc, ConcordanceService)
+
+    def test_analytics_services(self):
+        backend = get_backend(BACKEND_MANATEE)
+        self.assertIsInstance(backend.freqs, FreqService)
+        self.assertIsInstance(backend.colls, CollService)
+        self.assertIsInstance(backend.detail, DetailService)
+        self.assertIsInstance(backend.texttypes, TextTypesService)
+        self.assertIsInstance(backend.subcorpora, SubcorpusService)
+        self.assertIsInstance(backend.wordlist, WordlistService)
+        self.assertIsInstance(backend.keywords, KeywordsService)
+
+    def test_kwic_implements_abstract(self):
+        try:
+            import plugins  # noqa: F401 (the same import order as in the app prevents a circular import)
+            from conclib.empty import InitialConc
+            from corplib.fallback import EmptyCorpus
+            from kwiclib.common import AbstractKwic
+        except ImportError as ex:  # e.g. Manatee not installed
+            self.skipTest(str(ex))
+        corp = EmptyCorpus('foo')
+        kwic = get_backend(BACKEND_MANATEE).conc.kwic(corp, InitialConc(corp), {})
+        self.assertIsInstance(kwic, AbstractKwic)
+        self.assertEqual(kwic.get_sort_idx(q=['aword,[]']), [])
 
 
 if __name__ == '__main__':

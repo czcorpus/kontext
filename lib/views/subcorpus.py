@@ -16,13 +16,11 @@
 
 import logging
 import math
-import os
 from dataclasses import asdict, dataclass
 from typing import Any, Dict, List
 
 import l10n
 import plugins
-import settings
 from action.argmapping import log_mapping
 from action.argmapping.action import IntOpt
 from action.control import http_action
@@ -40,6 +38,7 @@ from main_menu.model import MainMenu
 from plugin_types.subc_storage import (
     AbstractSubcArchive, SubcListFilterArgs, SubcListFilterClientArgs)
 from sanic import Blueprint
+from search_backend import backend_of
 
 bp = Blueprint('subcorpus', url_prefix='subcorpus')
 
@@ -247,8 +246,7 @@ async def delete(amodel: UserActionModel, req: KRequest, resp: KResponse) -> Dic
             await sr.delete_query(amodel.session_get('user', 'id'), item['corpname'], item['subcname'])
             try:
                 subc = await amodel.cf.get_corpus(await sr.get_info(item['subcname']))
-                os.unlink(os.path.join(settings.get('corpora', 'subcorpora_dir'),
-                                       subc.portable_ident.data_path))
+                await backend_of(subc).subcorpora.delete_data(subc.portable_ident)
                 if item['subcname'] in user_items:
                     await ui.delete_user_item(amodel.plugin_ctx, user_items[item['subcname']])
             except (CorpusInstantiationError, IOError) as e:

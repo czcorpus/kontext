@@ -99,3 +99,15 @@ def multi_level_crit(freqlevel: int, args: MLFreqArgs) -> str:
             'e'
         ) for i in range(1, freqlevel + 1)
     )
+
+
+@dataclass_json
+@dataclass
+class FreqDispersionBin:
+    """
+    A bin of concordance hits dispersion (positions are in percents of the corpus size)
+    """
+    start: float
+    position: float
+    end: float
+    freq: int

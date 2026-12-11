@@ -11,7 +11,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 
-from typing import Any, Awaitable, List
+from typing import Any, Awaitable, List, Optional, Tuple
 
 from corplib import SubcorpusIdent
 from corplib.abstract import AbstractKCorpus
@@ -114,6 +114,15 @@ class EmptyCorpus(AbstractKCorpus):
 
     def get_info(self, *args, **kwargs):
         pass
+
+    def get_posattr_size(self, name: str) -> int:
+        return 0
+
+    def get_struct_size(self, name: str) -> int:
+        return 0
+
+    def get_struct_range(self, struct: str, pos: int) -> Optional[Tuple[int, int]]:
+        return None
 
     def unwrap(self) -> Corpus:
         return None

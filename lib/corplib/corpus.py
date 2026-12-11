@@ -17,7 +17,7 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
 import os
-from typing import Any, Awaitable, List, Union
+from typing import Any, Awaitable, List, Optional, Tuple, Union
 
 import aiofiles
 import aiofiles.os
@@ -130,6 +130,19 @@ class KCorpus(AbstractKCorpus):
 
     def get_info(self):
         return self._corp.get_info()
+
+    def get_posattr_size(self, name: str) -> int:
+        return self._corp.get_attr(name).id_range()
+
+    def get_struct_size(self, name: str) -> int:
+        return self._corp.get_struct(name).size()
+
+    def get_struct_range(self, struct: str, pos: int) -> Optional[Tuple[int, int]]:
+        s = self._corp.get_struct(struct)
+        num = s.num_at_pos(pos)
+        if num < 0:
+            return None
+        return s.beg(num), s.end(num)
 
     def unwrap(self) -> Corpus:
         return self._corp

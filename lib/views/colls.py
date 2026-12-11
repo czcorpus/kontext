@@ -23,9 +23,7 @@ from action.control import http_action
 from action.krequest import KRequest
 from action.model.concordance import ConcActionModel
 from action.response import KResponse
-from bgcalc.coll_calc import (
-    CalculateCollsResult, CollCalcArgs, calculate_colls)
-from bgcalc.conc import require_existing_conc
+from bgcalc.coll_calc import CalculateCollsResult, CollCalcArgs
 from conclib.errors import ConcNotFoundException
 from main_menu import MainMenu
 from sanic import Blueprint
@@ -62,7 +60,7 @@ async def collx(amodel: ConcActionModel, req: KRequest, resp: KResponse):
     await amodel.save_options(amodel.LOCAL_COLL_OPTIONS, amodel.args.corpname)
 
     try:
-        await require_existing_conc(amodel.corp, amodel.args.q, amodel.args.cutoff)
+        await amodel.search_backend.conc.require_existing_conc(amodel.corp, amodel.args.q, amodel.args.cutoff)
         ans = asdict(await _collx(
             amodel, req.session_get('user', 'id'), amodel.args.collpage, amodel.args.citemsperpage))
         ans['coll_form_args'] = CollFormArgs().update(amodel.args).to_dict()
@@ -82,7 +80,8 @@ async def _collx(amodel: ConcActionModel, user_id: int, collpage: int, citemsper
     if amodel.args.csortfn == '':
         amodel.args.csortfn = 't'
 
-    return await calculate_colls(CollCalcArgs(
+    amodel.search_backend.require('collocations')
+    return await amodel.search_backend.colls.calculate(CollCalcArgs(
         corpus_encoding=amodel.corp.get_conf('ENCODING'),
         corpname=amodel.args.corpname,
         subcorpus_id=amodel.corp.subcorpus_id,
@@ -120,7 +119,7 @@ async def savecoll(amodel: ConcActionModel, req: KRequest[SavecollArgs], resp: K
     """
     amodel.args.csortfn = req.mapped_args.csortfn
     try:
-        await require_existing_conc(amodel.corp, tuple(amodel.args.q), amodel.args.cutoff)
+        await amodel.search_backend.conc.require_existing_conc(amodel.corp, tuple(amodel.args.q), amodel.args.cutoff)
         from_line = req.mapped_args.from_line
         # 'corp.size' below is just a safe max value for to_line
         to_line = amodel.corp.size if req.mapped_args.to_line < 0 else req.mapped_args.to_line

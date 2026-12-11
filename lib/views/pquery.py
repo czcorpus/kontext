@@ -108,6 +108,7 @@ async def freq_intersection(amodel: ParadigmaticQueryActionModel, req: KRequest,
 
     submitted JSON structure - see models.pquery.common.FreqIntersectionArgs
     """
+    amodel.search_backend.require('pquery')
     worker = bgcalc.calc_backend_client(settings)
     corp_info = await amodel.get_corpus_info(amodel.args.corpname)
 

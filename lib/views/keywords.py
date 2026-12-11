@@ -20,7 +20,6 @@ import time
 from dataclasses import dataclass
 
 import plugins
-import settings
 from action.argmapping import IntOpt, log_mapping
 from action.argmapping.keywords import KeywordsFormArgs
 from action.control import http_action
@@ -28,12 +27,9 @@ from action.errors import ImmediateRedirectException, NotFoundException
 from action.krequest import KRequest
 from action.model.keywords import KeywordsActionModel, KeywordsError
 from action.response import KResponse
-from bgcalc import calc_backend_client
-from bgcalc.freqs import build_arf_db
 from bgcalc.keywords import KeywordsResultNotFound, require_existing_keywords
 from bgcalc.task import AsyncTaskStatus
 from corplib.abstract import SubcorpusIdent
-from corplib.errors import MissingSubCorpFreqFile
 from main_menu.model import MainMenu
 from sanic import Blueprint
 from search_backend import require_same_backend
@@ -109,36 +105,18 @@ async def submit(amodel: KeywordsActionModel, req: KRequest, _: KResponse):
 async def create_result(amodel: KeywordsActionModel, form_args: KeywordsFormArgs):
     amodel.search_backend.require('keywords')
     require_same_backend(amodel.args.corpname, form_args.ref_corpname)
-    worker = calc_backend_client(settings)
     ans = dict(
         corpname=amodel.args.corpname, usesubcorp=amodel.args.usesubcorp, freq_files_avail=True, subtasks=[])
-    ref_corp_ident = SubcorpusIdent(
-        form_args.ref_usesubcorp, form_args.ref_corpname) if form_args.ref_usesubcorp else form_args.ref_corpname
-    async_res = await worker.send_task(
-        'get_keywords', object.__class__,
-        args=(amodel.corp.portable_ident, ref_corp_ident, form_args.to_dict(), KW_MAX_LIST_SIZE))
-    bg_result = await async_res.get()
-
-    if isinstance(bg_result, MissingSubCorpFreqFile):
-        corp = await amodel.cf.get_corpus(
-            bg_result.corpname
-            if bg_result.usesubcorp is None else
-            SubcorpusIdent(bg_result.usesubcorp, bg_result.corpname)
-        )
-        data_calc = await build_arf_db(
-            amodel.session_get('user', 'id'), corp, form_args.wlattr)
-        if type(data_calc) is list:
-            for subtask in data_calc:
-                # TODO get rid of private method
-                await amodel.store_async_task(subtask)
-                ans['subtasks'].append(subtask.to_dict())
-            ans['freq_files_avail'] = False
-        else:
-            # TODO we should join the current calculation here instead of throwing an error
-            raise KeywordsError('The data calculation is already running')
-
-    elif isinstance(bg_result, Exception):
-        raise bg_result
+    calc_result = await amodel.search_backend.keywords.calculate(
+        amodel.corp, form_args, amodel.session_get('user', 'id'), KW_MAX_LIST_SIZE)
+    if calc_result.aux_data_calc_running:
+        # TODO we should join the current calculation here instead of throwing an error
+        raise KeywordsError('The data calculation is already running')
+    for subtask in calc_result.aux_data_tasks:
+        # TODO get rid of private method
+        await amodel.store_async_task(subtask)
+        ans['subtasks'].append(subtask.to_dict())
+    ans['freq_files_avail'] = calc_result.aux_data_avail
 
     amodel.set_curr_kwform_args(form_args)
 
@@ -230,18 +208,14 @@ async def result(amodel: KeywordsActionModel, req: KRequest, _: KResponse):
     access_level=2, template='keywords/restore.html', page_model='restoreKeywords',
     mutates_result=True, action_log_mapper=log_mapping.wordlist, action_model=KeywordsActionModel)
 async def restore(amodel: KeywordsActionModel, req: KRequest, _: KResponse):
-    worker = calc_backend_client(settings)
-    ref_corp_ident = SubcorpusIdent(
-        amodel.curr_kwform_args.ref_usesubcorp,
-        amodel.curr_kwform_args.ref_corpname) if amodel.curr_kwform_args.ref_usesubcorp else amodel.curr_kwform_args.ref_corpname
+    amodel.search_backend.require('keywords')
+    require_same_backend(amodel.args.corpname, amodel.curr_kwform_args.ref_corpname)
     amodel.curr_kwform_args.score_type = req.args.get('kwsort', amodel.curr_kwform_args.score_type)
-    async_res = await worker.send_task(
-        'get_keywords', object.__class__,
-        args=(amodel.corp.portable_ident, ref_corp_ident, amodel.curr_kwform_args.to_dict(), KW_MAX_LIST_SIZE))
+    task = await amodel.search_backend.keywords.submit(amodel.corp, amodel.curr_kwform_args, KW_MAX_LIST_SIZE)
 
     async def on_query_store(query_ids, history_ts, resp):
         async_task = AsyncTaskStatus(
-            status=async_res.status, ident=async_res.id,
+            status=task.status, ident=task.ident,
             category=AsyncTaskStatus.CATEGORY_KWORDS,
             label=query_ids[0],
             args=dict(query_id=query_ids[0], last_update=time.time()),
