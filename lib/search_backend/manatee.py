@@ -22,11 +22,14 @@ modules (conclib, bgcalc.conc, kwiclib). Those are imported lazily
 as they (indirectly) depend on corplib which depends on this package.
 """
 
+import os
 from typing import Dict, List, Tuple
+
+import aiofiles.os
 
 from .abstract import (
     BACKEND_MANATEE, BackendCapabilities, CollService, ConcCalcStatus, ConcordanceService, ConcQuery, DetailService,
-    FreqService, SearchBackend, TextTypesService)
+    FreqService, SearchBackend, SubcorpusCalcTask, SubcorpusService, TextTypesService)
 
 
 class ManateeConcordanceService(ConcordanceService):
@@ -177,6 +180,62 @@ class ManateeTextTypesService(TextTypesService):
         return StructNormsCalc(corp, structname, subcnorm)
 
 
+class ManateeSubcorpusService(SubcorpusService):
+    """
+    Subcorpora are stored as Manatee .subc files in the 'corpora.subcorpora_dir'
+    directory. A subcorpus defined by a single text types structure is created
+    directly (fast), other variants (CQL, within, multiple structures, aligned corpora)
+    are created by a worker from a respective concordance (see bgcalc.subc_calc).
+    """
+
+    @staticmethod
+    def _subc_root() -> str:
+        import settings
+        return settings.get('corpora', 'subcorpora_dir')
+
+    def _data_path(self, subc_id) -> str:
+        return os.path.join(self._subc_root(), subc_id.data_path)
+
+    async def create(
+            self, corp, subc_id, specification, tt_query, author, replace_existing=False, time_limit=None):
+        import bgcalc
+        import plugins
+        import settings
+        from corplib import CorpusFactory
+        from corplib.subcorpus import create_subcorpus
+
+        full_path = self._data_path(subc_id)
+        data_dir = os.path.dirname(full_path)
+        if await aiofiles.os.path.isdir(data_dir):
+            if replace_existing:
+                for item in await aiofiles.os.listdir(data_dir):
+                    await aiofiles.os.unlink(os.path.join(data_dir, item))
+        else:
+            await aiofiles.os.makedirs(data_dir)
+
+        if tt_query and len(tt_query) == 1 and not specification.has_aligned_corpora():
+            await create_subcorpus(full_path, corp, tt_query[0][0], tt_query[0][1])
+            subc = await CorpusFactory(self._subc_root()).get_corpus(subc_id, no_cache_read=True)
+            with plugins.runtime.SUBC_STORAGE as sr:
+                await sr.create(
+                    ident=subc_id.id,
+                    author=author,
+                    size=subc.search_size,
+                    public_description=specification.description,
+                    data=specification)
+            return None
+        worker = bgcalc.calc_backend_client(settings)
+        res = await worker.send_task(
+            'create_subcorpus',
+            object.__class__,
+            (author, specification, subc_id, full_path),
+            time_limit=time_limit)
+        return SubcorpusCalcTask(ident=res.id, status=res.status)
+
+    async def delete_data(self, subc_id):
+        await aiofiles.os.unlink(self._data_path(subc_id))
+
+
 class ManateeBackend(SearchBackend):
     """
     The default search backend based on the Manatee library.
@@ -194,6 +253,8 @@ class ManateeBackend(SearchBackend):
     _detail = ManateeDetailService()
 
     _texttypes = ManateeTextTypesService()
+
+    _subcorpora = ManateeSubcorpusService()
 
     @property
     def ident(self) -> str:
@@ -222,3 +283,7 @@ class ManateeBackend(SearchBackend):
     @property
     def texttypes(self) -> TextTypesService:
         return self._texttypes
+
+    @property
+    def subcorpora(self) -> SubcorpusService:
+        return self._subcorpora

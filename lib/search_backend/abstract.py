@@ -18,17 +18,19 @@
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Optional, Sequence, Tuple, Union
 
 from action.errors import UserReadableException
 from dataclasses_json import dataclass_json
 
 if TYPE_CHECKING:
+    from action.argmapping.subcorpus import (
+        CreateSubcorpusArgs, CreateSubcorpusRawCQLArgs, CreateSubcorpusWithinArgs)
     from bgcalc.coll_calc import CalculateCollsResult, CollCalcArgs
     from bgcalc.freqs.types import Freq2DCalcArgs, FreqCalcArgs, FreqCalcResult
     from conclib.abstract import AbstractConcordance
     from conclib.freq import FreqDispersionBin
-    from corplib.abstract import AbstractKCorpus
+    from corplib.abstract import AbstractKCorpus, SubcorpusIdent
     from kwiclib.common import AbstractKwic
 
 # a concordance "recipe" - KonText's chain of concordance operations
@@ -323,6 +325,65 @@ class TextTypesService(ABC):
         pass
 
 
+@dataclass
+class SubcorpusCalcTask:
+    """
+    A reference to an unfinished subcorpus calculation
+    """
+    ident: str
+    status: str
+
+
+class SubcorpusService(ABC):
+    """
+    SubcorpusService materializes subcorpora within a search backend.
+
+    Subcorpus definitions (SubcorpusRecord) are engine-independent
+    and they are stored by the 'subc_storage' plug-in. A backend
+    is responsible for creating (and deleting) its own data
+    of a subcorpus (e.g. Manatee's .subc files).
+    """
+
+    @abstractmethod
+    async def create(
+            self,
+            corp: 'AbstractKCorpus',
+            subc_id: 'SubcorpusIdent',
+            specification: Union['CreateSubcorpusArgs', 'CreateSubcorpusWithinArgs', 'CreateSubcorpusRawCQLArgs'],
+            tt_query: Optional[List[Tuple[str, str]]],
+            author: Dict[str, Any],
+            replace_existing: bool = False,
+            time_limit: Optional[int] = None) -> Optional[SubcorpusCalcTask]:
+        """
+        Create a subcorpus and store its definition via the subc_storage plug-in.
+
+        Args:
+            corp: a parent corpus
+            subc_id: an identifier of the new subcorpus
+            specification: a subcorpus specification as submitted by a user
+            tt_query: a text types-based specification in form of (structure, within_query)
+                (if the subcorpus is defined via text types)
+            author: a user creating the subcorpus
+            replace_existing: if True, any existing data of the subcorpus are removed first
+                (e.g. when a draft is turned into a subcorpus)
+            time_limit: max. time (in seconds) of an asynchronous calculation
+
+        Returns:
+            None if the subcorpus has been created synchronously, otherwise
+            a reference to a running calculation (in such case, the subcorpus
+            record is stored by the calculation once finished)
+        """
+        pass
+
+    @abstractmethod
+    async def delete_data(self, subc_id: 'SubcorpusIdent'):
+        """
+        Delete backend's data of a subcorpus. Subcorpus definition
+        (stored in the subc_storage plug-in) is not affected.
+        """
+        pass
+
+
 class SearchBackend(ABC):
     """
     SearchBackend represents a search engine serving one or more corpora.
@@ -365,6 +426,11 @@ class SearchBackend(ABC):
     @property
     @abstractmethod
     def texttypes(self) -> TextTypesService:
+        pass
+
+    @property
+    @abstractmethod
+    def subcorpora(self) -> SubcorpusService:
         pass
 
     def require(self, feature: str):
