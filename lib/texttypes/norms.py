@@ -21,14 +21,16 @@ import collections
 from functools import partial
 
 from corplib.corpus import AbstractKCorpus
+from search_backend.abstract import StructNormsCalculator
 
 from .cache import TextTypesCache
 
 
-class StructNormsCalc(object):
+class StructNormsCalc(StructNormsCalculator):
     """
-    Adds a size information of texts related to respective attribute values.
-    An instance is always bound to a concrete structure and required value type.
+    A Manatee-based calculator of size information of texts related to respective
+    attribute values. An instance is always bound to a concrete structure and
+    required value type.
     """
 
     def __init__(self, corpus: AbstractKCorpus, structname: str, subcnorm: str):
@@ -80,22 +82,32 @@ class StructNormsCalc(object):
         return cnt
 
 
-class CachedStructNormsCalc(StructNormsCalc):
+class CachedStructNormsCalc(StructNormsCalculator):
     """
-    A caching variant of StructNormsCalc. Uses 'db' key=>value plug-in to
-    store values.
+    A caching wrapper for any StructNormsCalculator. Uses text types
+    cache (and thus the 'db' key=>value plug-in) to store values.
     """
 
-    def __init__(self, corpus: AbstractKCorpus, structname: str, subcnorm: str, tt_cache: TextTypesCache):
+    def __init__(
+            self,
+            corpus: AbstractKCorpus,
+            structname: str,
+            subcnorm: str,
+            tt_cache: TextTypesCache,
+            calc: StructNormsCalculator):
         """
         arguments:
         corpus --
         structname -- a name of a corpus structure
         subcnorm -- a type of value to be collected (allowed values: freq, tokens)
-        db -- a 'db' plug-in instance
+        tt_cache -- text types cache
+        calc -- the actual (non-caching) calculator
         """
-        super().__init__(corpus, structname, subcnorm)
+        self._corp = corpus
+        self._structname = structname
+        self._subcnorm = subcnorm
         self._tt_cache = tt_cache
+        self._calc = calc
         self._data = None
 
     async def _init_data(self):
@@ -109,7 +121,6 @@ class CachedStructNormsCalc(StructNormsCalc):
         if self._data is None:
             await self._init_data()
         if attrname not in self._data or value not in self._data[attrname]:
-            self._data[attrname][value] = await super(
-                CachedStructNormsCalc, self).compute_norm(attrname, value)
+            self._data[attrname][value] = await self._calc.compute_norm(attrname, value)
             await self._tt_cache.set_attr_values(self._corp.corpname, self._structname, self._subcnorm, self._data)
         return self._data[attrname][value]

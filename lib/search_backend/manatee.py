@@ -26,7 +26,7 @@ from typing import Dict, List, Tuple
 
 from .abstract import (
     BACKEND_MANATEE, BackendCapabilities, CollService, ConcCalcStatus, ConcordanceService, ConcQuery, DetailService,
-    FreqService, SearchBackend)
+    FreqService, SearchBackend, TextTypesService)
 
 
 class ManateeConcordanceService(ConcordanceService):
@@ -164,6 +164,19 @@ class ManateeDetailService(DetailService):
         return corplib.matching_structattr(corp, struct, attr, val, search_attr)
 
 
+class ManateeTextTypesService(TextTypesService):
+
+    def values(self, corp, subcorpattrs, maxlistsize, shrink_list=(), collator_locale=None):
+        import corplib
+        return corplib.texttype_values(
+            corp=corp, subcorpattrs=subcorpattrs, maxlistsize=maxlistsize, shrink_list=shrink_list,
+            collator_locale=collator_locale)
+
+    def norms_calc(self, corp, structname, subcnorm):
+        from texttypes.norms import StructNormsCalc
+        return StructNormsCalc(corp, structname, subcnorm)
+
+
 class ManateeBackend(SearchBackend):
     """
     The default search backend based on the Manatee library.
@@ -179,6 +192,8 @@ class ManateeBackend(SearchBackend):
     _colls = ManateeCollService()
 
     _detail = ManateeDetailService()
+
+    _texttypes = ManateeTextTypesService()
 
     @property
     def ident(self) -> str:
@@ -203,3 +218,7 @@ class ManateeBackend(SearchBackend):
     @property
     def detail(self) -> DetailService:
         return self._detail
+
+    @property
+    def texttypes(self) -> TextTypesService:
+        return self._texttypes

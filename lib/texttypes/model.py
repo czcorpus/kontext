@@ -34,6 +34,7 @@ import settings
 from action.krequest import KRequest
 from action.plugin.ctx import AbstractCorpusPluginCtx
 from corplib.corpus import AbstractKCorpus
+from search_backend import backend_of
 from strings import escape_attr_val
 
 from .cache import TextTypesCache
@@ -196,7 +197,9 @@ class TextTypes:
             struct_calc = collections.OrderedDict()
             for item in subcorp_attr_list:
                 k = item.split('.')[0]
-                struct_calc[k] = CachedStructNormsCalc(self._corp, k, subcnorm, self._tt_cache)
+                struct_calc[k] = CachedStructNormsCalc(
+                    self._corp, k, subcnorm, self._tt_cache,
+                    backend_of(self._corp).texttypes.norms_calc(self._corp, k, subcnorm))
             cache_ok = True
             for col in reduce(lambda p, c: p + c['Line'], tt, []):
                 if 'textboxlength' not in col:
@@ -226,13 +229,9 @@ class TextTypes:
         if normsliststr:
             normslist += [{'n': n, 'label': self._corp.get_conf(f'{structname}.{n}.LABEL') or n}
                           for n in normsliststr.split(',')]
-        else:
-            try:
-                self._corp.get_attr(structname + '.wordcount')
-                normslist.append(
-                    {'n': 'wordcount', 'label': self._plugin_ctx.translate('Word counts')})
-            except:
-                pass
+        elif f'{structname}.wordcount' in self._corp.get_structattrs():
+            normslist.append(
+                {'n': 'wordcount', 'label': self._plugin_ctx.translate('Word counts')})
         return normslist
 
     async def _add_tt_custom_metadata(self, tt):

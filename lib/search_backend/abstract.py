@@ -276,6 +276,53 @@ class DetailService(ABC):
         pass
 
 
+class StructNormsCalculator(ABC):
+    """
+    Calculates sizes of corpus parts (structures) matching
+    individual structural attribute values. An instance is bound
+    to a concrete structure and a concrete type of "size".
+    """
+
+    @abstractmethod
+    async def compute_norm(self, attrname: str, value: str) -> int:
+        pass
+
+
+class TextTypesService(ABC):
+    """
+    TextTypesService provides information about text types
+    (= values of structural attributes) of corpora.
+    """
+
+    @abstractmethod
+    def values(
+            self,
+            corp: 'AbstractKCorpus',
+            subcorpattrs: str,
+            maxlistsize: int,
+            shrink_list: Sequence[str] = (),
+            collator_locale: Optional[str] = None) -> List[Dict[str, Any]]:
+        """
+        Get values of structural attributes as specified by subcorpattrs
+        (Manatee's SUBCORPATTRS notation, e.g. 'doc.txtype,doc.author|text.id')
+        """
+        pass
+
+    @abstractmethod
+    def norms_calc(self, corp: 'AbstractKCorpus', structname: str, subcnorm: str) -> StructNormsCalculator:
+        """
+        Create a calculator of structure sizes ("norms").
+
+        Args:
+            corp: a corpus
+            structname: a structure name (e.g. 'doc')
+            subcnorm: a type of the size - 'freq' (number of structures),
+                'tokens' (number of tokens) or a name of a numeric structural
+                attribute (e.g. 'wordcount')
+        """
+        pass
+
+
 class SearchBackend(ABC):
     """
     SearchBackend represents a search engine serving one or more corpora.
@@ -313,6 +360,11 @@ class SearchBackend(ABC):
     @property
     @abstractmethod
     def detail(self) -> DetailService:
+        pass
+
+    @property
+    @abstractmethod
+    def texttypes(self) -> TextTypesService:
         pass
 
     def require(self, feature: str):
