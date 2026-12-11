@@ -19,10 +19,11 @@
 
 from typing import Optional
 
+from conclib.abstract import AbstractConcordance
 from corplib.corpus import AbstractKCorpus
 
 
-class InitialConc:
+class InitialConc(AbstractConcordance):
     """
     InitialConc represents a concordance which has always zero rows,
     but it is also expected to be calculated further. It is used by KonText
@@ -82,3 +83,7 @@ class InitialConc:
 
     def finished(self):
         return self._finished
+
+    @property
+    def is_initial(self) -> bool:
+        return True

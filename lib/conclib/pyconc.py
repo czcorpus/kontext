@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Tuple
 
 import l10n
 import manatee
+from conclib.abstract import AbstractConcordance
 from conclib.freq import FreqData, FreqItem
 from corplib.corpus import AbstractKCorpus
 from kwiclib.common import lngrp_sortcrit
@@ -75,7 +76,17 @@ def _extract_file_acc_err(ex):
     return msg
 
 
-class PyConc(manatee.Concordance):
+class PyConc(AbstractConcordance):
+    """
+    PyConc is a Manatee-based concordance. It wraps (rather than extends)
+    manatee.Concordance so the rest of KonText can work with a concordance
+    via the engine-independent AbstractConcordance interface.
+
+    Methods of manatee.Concordance KonText needs are delegated explicitly.
+    The wrapped instance is available via unwrap() for Manatee-specific code
+    (KWICLines, CollocItems, create_subcorpus,...).
+    """
+
     selected_grps: List[int] = []
 
     def __init__(
@@ -101,28 +112,26 @@ class PyConc(manatee.Concordance):
         """
         self.pycorp = corp
         self.corpname = corp.get_conffile()
-        self.orig_corp = orig_corp or self.pycorp
+        self._orig_corp = orig_corp or self.pycorp
         self.corpus_encoding = corp.get_conf('ENCODING')
         self._conc_file = None
         try:
             if action == 'q':
-                manatee.Concordance.__init__(
-                    self, corp.unwrap(), params, sample_size, full_size)
+                self._conc = manatee.Concordance(corp.unwrap(), params, sample_size, full_size)
             elif action == 'a':
                 # query with a default attribute
                 default_attr, query = params.split(',', 1)
                 corp.set_default_attr(default_attr)
-                manatee.Concordance.__init__(
-                    self, corp.unwrap(), query, sample_size, full_size)
+                self._conc = manatee.Concordance(corp.unwrap(), query, sample_size, full_size)
             elif action == 'l':
                 # load from a file
                 self._conc_file = params
-                manatee.Concordance.__init__(self, corp.unwrap(), self._conc_file)
+                self._conc = manatee.Concordance(corp.unwrap(), self._conc_file)
             elif action == 's':
                 # stored in _conc_dir
                 self._conc_file = os.path.join(
                     self.pycorp._conc_dir, corp.corpname, params + '.conc')
-                manatee.Concordance.__init__(self, corp, self._conc_file)
+                self._conc = manatee.Concordance(corp.unwrap(), self._conc_file)
             else:
                 raise UnknownConcordanceAction(f'Unknown concordance action: {action}')
         except UnicodeEncodeError:
@@ -137,11 +146,111 @@ class PyConc(manatee.Concordance):
                 raise ConcordanceException(
                     getattr(ex, 'message', f'failed to create concordance: {_extract_file_acc_err(ex)}'))
 
+    def unwrap(self) -> manatee.Concordance:
+        """
+        Return the wrapped manatee.Concordance instance. Use only in
+        Manatee-specific code.
+        """
+        return self._conc
+
+    @property
+    def orig_corp(self) -> AbstractKCorpus:
+        return self._orig_corp
+
     def get_conc_file(self):
         return self._conc_file
 
+    # ------------ delegated manatee.Concordance methods -------------
+
     def size(self) -> int:
-        return super().size()
+        return self._conc.size()
+
+    def fullsize(self) -> int:
+        return self._conc.fullsize()
+
+    def finished(self) -> bool:
+        return self._conc.finished()
+
+    def sync(self):
+        return self._conc.sync()
+
+    def save(self, *args):
+        return self._conc.save(*args)
+
+    def corp(self) -> manatee.Corpus:
+        """
+        Return the actual (raw) Manatee corpus of the concordance. In case of aligned
+        corpora, this may differ from orig_corp (see switch_aligned)
+        """
+        return self._conc.corp()
+
+    def RS(self, *args):
+        return self._conc.RS(*args)
+
+    def get_aligned(self, corps_with_colls):
+        return self._conc.get_aligned(corps_with_colls)
+
+    def switch_aligned(self, corpname: str):
+        return self._conc.switch_aligned(corpname)
+
+    def add_aligned(self, corpname: str):
+        return self._conc.add_aligned(corpname)
+
+    def filter_aligned(self, corpname: str):
+        return self._conc.filter_aligned(corpname)
+
+    def sort_idx(self, crit, vals, idx, just_letters):
+        return self._conc.sort_idx(crit, vals, idx, just_letters)
+
+    def sort(self, crit, *args):
+        return self._conc.sort(crit, *args)
+
+    def linegroup_sort(self, ids, strs):
+        return self._conc.linegroup_sort(ids, strs)
+
+    def set_linegroup_at_pos(self, pos, group):
+        return self._conc.set_linegroup_at_pos(pos, group)
+
+    def set_linegroup_from_conc(self, conc: 'PyConc'):
+        return self._conc.set_linegroup_from_conc(conc.unwrap())
+
+    def get_linegroup_stat(self, ids, freqs):
+        return self._conc.get_linegroup_stat(ids, freqs)
+
+    def delete_linegroups(self, groups, invert):
+        return self._conc.delete_linegroups(groups, invert)
+
+    def delete_lines(self, options):
+        return self._conc.delete_lines(options)
+
+    def delete_subparts(self):
+        return self._conc.delete_subparts()
+
+    def delete_struct_repeats(self, struct):
+        return self._conc.delete_struct_repeats(struct)
+
+    def delete_pnfilter(self, collnum, ispositive):
+        return self._conc.delete_pnfilter(collnum, ispositive)
+
+    def shuffle(self):
+        return self._conc.shuffle()
+
+    def reduce_lines(self, options):
+        return self._conc.reduce_lines(options)
+
+    def swap_kwic_coll(self, collnum):
+        return self._conc.swap_kwic_coll(collnum)
+
+    def numofcolls(self) -> int:
+        return self._conc.numofcolls()
+
+    def set_collocation(self, *args):
+        return self._conc.set_collocation(*args)
+
+    def distribution(self, values, begs, amplitude):
+        return self._conc.distribution(values, begs, amplitude)
+
+    # ------------ KonText-specific operations ------------------------
 
     def exec_command(self, name, options):
         fn = getattr(self, 'command_{0}'.format(name), None)
@@ -272,7 +381,7 @@ class PyConc(manatee.Concordance):
         of aligned corpora with empty secondary query and
         selected "include empty" option.
         """
-        return max(super().compute_ARF(), 0)
+        return max(self._conc.compute_ARF(), 0)
 
     def xfreq_dist(
             self, crit: str, limit: int = 1, sortkey: str = 'freq', rel_mode: int = 0,
@@ -388,7 +497,7 @@ class PyConc(manatee.Concordance):
                     'd': 'logDice'
                     }
         items = []
-        colls = manatee.CollocItems(self, cattr, csortfn, cminfreq, cminbgr,
+        colls = manatee.CollocItems(self._conc, cattr, csortfn, cminfreq, cminbgr,
                                     cfromw, ctow, max_lines)
         qfilter = '%%s%i %i 1 [%s="%%s"]' % (cfromw, ctow, cattr)
         i = 0
@@ -429,7 +538,7 @@ class PyConc(manatee.Concordance):
         """
         # conc = manatee.Concordance (fstream)
         conc.sync()
-        conc.set_linegroup_from_conc(self)
+        conc.set_linegroup_from_conc(self._conc)
         if not conc.size():
             return 0, 0, [0] * (len(self.selected_grps) + 1)
         ids = manatee.IntVector()
