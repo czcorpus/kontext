@@ -19,8 +19,9 @@
 """
 Text types (structural attribute values) and their sizes as provided by Pando.
 
-* values of a structural attribute: GET /values/<struct>_<attr>
-  (each value with the number of structures having the value = "freq" norm)
+* values of a structural attribute: a program `show values <struct>_<attr>`
+  (each value with the number of structures having the value = "freq" norm;
+  FQS does not offer pando-server's equivalent GET /values/<attr>)
 * "tokens" norm: a program `A = []; count A by <struct>_<attr>`
 """
 
@@ -39,6 +40,10 @@ def pando_structattr(name: str) -> str:
     return name.replace('.', '_')
 
 
+async def show_values(client: PandoClient, corpname: str, pando_attr: str, limit: int):
+    return await client.post(corpname, '/run', {'cql': f'show values {pando_attr}', 'group_limit': limit})
+
+
 class FqsStructNormsCalc(StructNormsCalculator):
     """
     Sizes of structures with a specific attribute value. A whole distribution
@@ -55,7 +60,7 @@ class FqsStructNormsCalc(StructNormsCalculator):
     async def _load(self, attrname: str) -> Dict[str, int]:
         pattr = pando_structattr(f'{self._structname}.{attrname}')
         if self._subcnorm == 'freq':
-            ans = await self._client.get(self._corp.corpname, f'/values/{pattr}', {'limit': MAX_VALUES})
+            ans = await show_values(self._client, self._corp.corpname, pattr, MAX_VALUES)
             return {v['value']: int(v['count']) for v in ans.get('values', [])}
         elif self._subcnorm == 'tokens':
             ans = await self._client.post(
@@ -76,7 +81,7 @@ class FqsTextTypesService(TextTypesService):
         self._client = client
 
     async def _fetch_values(self, corp: FqsKCorpus, name: str, limit: int) -> List[str]:
-        ans = await self._client.get(corp.corpname, f'/values/{pando_structattr(name)}', {'limit': limit})
+        ans = await show_values(self._client, corp.corpname, pando_structattr(name), limit)
         return [v['value'] for v in ans.get('values', [])]
 
     async def values(self, corp, subcorpattrs, maxlistsize, shrink_list=(), collator_locale=None):

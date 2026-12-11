@@ -20,7 +20,7 @@ import unittest
 
 try:
     import plugins  # noqa: F401 (the same import order as in the app prevents a circular import)
-    from search_backend.fqs.client import make_jwt
+    from search_backend.fqs.client import PandoClient, PandoQueryError, make_jwt
     from search_backend.fqs.conc import (
         UnsupportedConcOperation, translate_filter, translate_ops, translate_sort)
     from search_backend.fqs.corpus import FqsKCorpus, PandoCorpusInfo
@@ -124,12 +124,10 @@ class FqsBackendTest(unittest.TestCase):
             def __init__(self):
                 self.calls = []
 
-            async def get(self, corpus, path, params=None, user_id=None):
-                self.calls.append(('GET', path))
-                return {'values': [{'value': 'b', 'count': 2}, {'value': 'a', 'count': 1}]}
-
             async def post(self, corpus, path, body, user_id=None):
                 self.calls.append(('POST', body['cql']))
+                if body['cql'].startswith('show values'):
+                    return {'values': [{'value': 'b', 'count': 2}, {'value': 'a', 'count': 1}]}
                 return {'rows': [{'key': 'a', 'count': 10}, {'key': 'b', 'count': 20}]}
 
         client = StubClient()
@@ -138,12 +136,21 @@ class FqsBackendTest(unittest.TestCase):
         self.assertEqual(
             [[(a['name'], [v['v'] for v in a.get('Values', [])]) for a in line['Line']] for line in ans],
             [[('doc.id', [])], [('doc.year', ['a', 'b'])]])  # doc.id has 3 values > maxlistsize => text box
-        self.assertEqual(client.calls, [('GET', '/values/doc_year')])
+        self.assertEqual(client.calls, [('POST', 'show values doc_year')])
         freq = svc.norms_calc(self.corp, 'doc', 'freq')
         tokens = svc.norms_calc(self.corp, 'doc', 'tokens')
         self.assertEqual(asyncio.run(freq.compute_norm('year', 'b')), 2)
         self.assertEqual(asyncio.run(tokens.compute_norm('year', 'b')), 20)
         self.assertEqual(client.calls[-1], ('POST', 'A = []; count A by doc_year'))
+
+    def test_fqs_query_adapter(self):
+        body = PandoClient._fqs_query_body(
+            {'query': '[]', 'dialect': 'manatee-cql', 'offset': 20, 'limit': 10, 'corpus': 'c'})
+        self.assertEqual(body, {'query': '[]', 'language': 'manatee-cql', 'start': 20, 'size': 10, 'corpus': 'c'})
+        result = {'hits': [], 'job_id': 'x'}
+        self.assertEqual(PandoClient._unwrap_fqs_query({'ok': True, 'raw': {'done': {'result': result}}}), result)
+        with self.assertRaises(PandoQueryError):
+            PandoClient._unwrap_fqs_query({'raw': {'done': {'errors': [{'message': 'bad'}], 'result': {}}}})
 
     def test_jwt(self):
         token = make_jwt('s3cret', {'role': 'user', 'exp': 1})

@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 
 import aiohttp
+from conclib.errors import ConcordanceQuerySyntaxError
 
 from ..abstract import UnsupportedBackendFeature
 
@@ -53,15 +54,20 @@ class PandoError(Exception):
         self.payload = payload or {}
 
 
-class PandoQueryError(PandoError):
+class PandoQueryError(PandoError, ConcordanceQuerySyntaxError):
     """
-    A user-caused error (typically a query syntax error)
+    A user-caused error (typically a query syntax error); views report it
+    to the user as any other query syntax error
     """
     pass
 
 
 class PandoUnknownSession(PandoError):
     pass
+
+
+_FQS_QUERY_ARGS = {'dialect': 'language', 'offset': 'start', 'limit': 'size'}
+"""pando-server /query argument => FQS /query argument"""
 
 
 def _b64url(data: bytes) -> str:
@@ -161,15 +167,46 @@ class PandoClient:
             self._raise_error(400, result, text)
         return result
 
+    @staticmethod
+    def _fqs_query_body(body: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        FQS's /query is its own (engine-neutral) route: it names some of pando-server's
+        arguments differently (other routes like /run are passed to Pando as they are)
+        """
+        ans = dict(body)
+        for pando_name, fqs_name in _FQS_QUERY_ARGS.items():
+            if pando_name in ans:
+                ans[fqs_name] = ans.pop(pando_name)
+        return ans
+
+    @staticmethod
+    def _unwrap_fqs_query(ans: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        FQS wraps the engine's /query answer: {..., raw: {done: {result: {...}, errors: [...]}}}
+        """
+        done = (ans.get('raw') or {}).get('done')
+        if not isinstance(done, dict):
+            return ans
+        if done.get('errors'):
+            err = done['errors'][0]
+            msg = err.get('message', err) if isinstance(err, dict) else err
+            raise PandoQueryError(str(msg), 400, done)
+        return done.get('result', {})
+
     async def post(
             self, corpus_id: str, path: str, body: Dict[str, Any], user_id: Optional[int] = None) -> Dict[str, Any]:
         base, is_fqs = self._target(corpus_id)
+        fqs_query = is_fqs and path == '/query'
         if is_fqs:
             body = dict(body, corpus=corpus_id)
+            if fqs_query:
+                body = self._fqs_query_body(body)
         t0 = time.time()
         async with self._http_session().post(
                 f'{base}{path}', data=json.dumps(body), headers=self._headers(user_id)) as resp:
             ans = await self._process(resp)
+        if fqs_query:
+            ans = self._unwrap_fqs_query(ans)
         logging.getLogger(__name__).debug(
             'Pando POST %s (%s) took %01.3fs', path, corpus_id, time.time() - t0)
         return ans
