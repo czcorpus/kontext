@@ -127,14 +127,14 @@ async def ajax_get_corp_details(amodel: CorpusActionModel, req: KRequest, resp: 
 
         try:
             ans.attrlist = [
-                AttrStruct(name=item, size=int(corpus.get_attr(item).id_range()))
+                AttrStruct(name=item, size=int(corpus.get_posattr_size(item)))
                 for item in corpus.get_posattrs()]
         except RuntimeError as e:
             logging.getLogger(__name__).warning(f'{e}')
             ans.attrlist = ErrorInfo(error=req.translate('Failed to load'))
 
         ans.structlist = [
-            AttrStruct(name=item, size=int(corpus.get_struct(item).size()))
+            AttrStruct(name=item, size=int(corpus.get_struct_size(item)))
             for item in corpus.get_structs()]
 
         return ans

@@ -1349,9 +1349,11 @@ def structctx(amodel: ConcActionModel, req: KRequest[StructctxArgs], resp: KResp
     """
     display a hit in a context of a structure"
     """
-    s = amodel.corp.get_struct(req.mapped_args.struct)
-    struct_id = s.num_at_pos(req.mapped_args.pos)
-    beg, end = s.beg(struct_id), s.end(struct_id)
+    struct_range = amodel.corp.get_struct_range(req.mapped_args.struct, req.mapped_args.pos)
+    if struct_range is None:
+        raise NotFoundException(
+            f'No structure {req.mapped_args.struct} found at position {req.mapped_args.pos}')
+    beg, end = struct_range
     amodel.args.detail_left_ctx = req.mapped_args.pos - beg
     amodel.args.detail_right_ctx = end - req.mapped_args.pos - 1
     result = _widectx(amodel, req.mapped_args.pos,
