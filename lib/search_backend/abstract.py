@@ -18,13 +18,16 @@
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Dict, FrozenSet, List, Optional, Sequence, Tuple
+from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 from action.errors import UserReadableException
 from dataclasses_json import dataclass_json
 
 if TYPE_CHECKING:
+    from bgcalc.coll_calc import CalculateCollsResult, CollCalcArgs
+    from bgcalc.freqs.types import Freq2DCalcArgs, FreqCalcArgs, FreqCalcResult
     from conclib.abstract import AbstractConcordance
+    from conclib.freq import FreqDispersionBin
     from corplib.abstract import AbstractKCorpus
     from kwiclib.common import AbstractKwic
 
@@ -181,6 +184,57 @@ class ConcordanceService(ABC):
         pass
 
 
+class FreqService(ABC):
+    """
+    FreqService calculates frequency distributions of concordances.
+
+    Frequency criteria (fcrit) use Manatee's notation for all the backends
+    (e.g. 'lemma/i 0~0>0', 'word/e 1<0', 'doc.txtype 0'); a non-Manatee
+    backend is expected to translate them.
+    """
+
+    @abstractmethod
+    async def calculate(self, args: 'FreqCalcArgs') -> Dict[str, Any]:
+        """
+        Calculate (or fetch from cache) a frequency distribution and return
+        a requested page of it (keys: lastpage, data (FreqResultData), fcrit)
+        """
+        pass
+
+    @abstractmethod
+    async def calculate_raw(self, args: 'FreqCalcArgs') -> 'FreqCalcResult':
+        """
+        Calculate a complete frequency distribution. This is intended for
+        functions working on top of frequencies (e.g. paradigmatic queries).
+        """
+        pass
+
+    @abstractmethod
+    async def calculate_2d(self, args: 'Freq2DCalcArgs') -> Dict[str, Any]:
+        """
+        Calculate a two-dimensional frequency distribution (contingency table)
+        """
+        pass
+
+    @abstractmethod
+    def dispersion(self, conc: 'AbstractConcordance', resolution: int) -> List['FreqDispersionBin']:
+        """
+        Calculate distribution of concordance hits within the corpus
+        (the corpus is split into 'resolution' bins of the same size)
+        """
+        pass
+
+
+class CollService(ABC):
+    """
+    CollService calculates collocation profiles of concordances
+    """
+
+    @abstractmethod
+    async def calculate(self, args: 'CollCalcArgs') -> 'CalculateCollsResult':
+        pass
+
+
 class SearchBackend(ABC):
     """
     SearchBackend represents a search engine serving one or more corpora.
@@ -203,6 +257,16 @@ class SearchBackend(ABC):
     @property
     @abstractmethod
     def conc(self) -> ConcordanceService:
+        pass
+
+    @property
+    @abstractmethod
+    def freqs(self) -> FreqService:
+        pass
+
+    @property
+    @abstractmethod
+    def colls(self) -> CollService:
         pass
 
     def require(self, feature: str):

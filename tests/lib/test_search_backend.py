@@ -18,7 +18,7 @@ from action.errors import UserReadableException
 from search_backend import (
     BACKEND_FQS, BACKEND_MANATEE, IncompatibleBackendsError, UnsupportedBackendFeature, backend_for_corpus,
     backend_id_for_corpus, get_backend, require_same_backend)
-from search_backend.abstract import BackendCapabilities, ConcordanceService
+from search_backend.abstract import BackendCapabilities, CollService, ConcordanceService, FreqService
 
 SECT = 'search_backends'
 
@@ -100,6 +100,11 @@ class ManateeConcordanceServiceTest(unittest.TestCase):
     def test_conc_service(self):
         svc = get_backend(BACKEND_MANATEE).conc
         self.assertIsInstance(svc, ConcordanceService)
+
+    def test_analytics_services(self):
+        backend = get_backend(BACKEND_MANATEE)
+        self.assertIsInstance(backend.freqs, FreqService)
+        self.assertIsInstance(backend.colls, CollService)
 
     def test_kwic_implements_abstract(self):
         try:

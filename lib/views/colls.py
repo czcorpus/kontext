@@ -23,8 +23,7 @@ from action.control import http_action
 from action.krequest import KRequest
 from action.model.concordance import ConcActionModel
 from action.response import KResponse
-from bgcalc.coll_calc import (
-    CalculateCollsResult, CollCalcArgs, calculate_colls)
+from bgcalc.coll_calc import CalculateCollsResult, CollCalcArgs
 from conclib.errors import ConcNotFoundException
 from main_menu import MainMenu
 from sanic import Blueprint
@@ -81,7 +80,8 @@ async def _collx(amodel: ConcActionModel, user_id: int, collpage: int, citemsper
     if amodel.args.csortfn == '':
         amodel.args.csortfn = 't'
 
-    return await calculate_colls(CollCalcArgs(
+    amodel.search_backend.require('collocations')
+    return await amodel.search_backend.colls.calculate(CollCalcArgs(
         corpus_encoding=amodel.corp.get_conf('ENCODING'),
         corpname=amodel.args.corpname,
         subcorpus_id=amodel.corp.subcorpus_id,

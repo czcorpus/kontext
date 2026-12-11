@@ -35,7 +35,6 @@ from action.krequest import KRequest
 from action.model.concordance import ConcActionModel
 from action.model.user import UserActionModel
 from action.response import KResponse
-from bgcalc.freqs import calculate_freq2d, calculate_freqs
 from bgcalc.freqs.types import Freq2DCalcArgs, FreqCalcArgs
 from conclib.errors import ConcNotFoundException, ConcordanceQueryParamsError
 from conclib.freq import MLFreqArgs, multi_level_crit
@@ -207,7 +206,8 @@ async def _freqs(
         freq_sort=freq_sort if freq_sort else 'freq',  # making sure it is always set for consistent caching
         rel_mode=rel_mode,
         collator_locale=corp_info.collator_locale)
-    calc_result = await calculate_freqs(args)
+    amodel.search_backend.require('freqs')
+    calc_result = await amodel.search_backend.freqs.calculate(args)
     result.update(
         fcrit=[dict(n=f, label=f.split(' ', 1)[0]) for f in fcrit],
         fcrit_async=[dict(n=f, label=f.split(' ', 1)[0]) for f in fcrit_async],
@@ -416,7 +416,8 @@ async def _freqct(amodel: ConcActionModel, req: KRequest, resp: KResponse, max_r
         fcrit=f'{amodel.args.ctfcrit1} {amodel.args.ctfcrit2}',
         max_result_size=max_result_size)
     try:
-        freq_data = await calculate_freq2d(args)
+        amodel.search_backend.require('freqs')
+        freq_data = await amodel.search_backend.freqs.calculate_2d(args)
     except UserReadableException as ex:
         freq_data = dict(data=[], full_size=0)
         resp.add_system_message('error', str(ex))

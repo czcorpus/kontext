@@ -18,10 +18,11 @@ from typing import Dict, List, Optional
 
 from action.argmapping.pquery import PqueryFormArgs
 from bgcalc.errors import BgCalcError
-from bgcalc.freqs import FreqCalcArgs, calculate_freqs_bg
+from bgcalc.freqs import FreqCalcArgs
 from bgcalc.freqs.types import FreqCalcResult
 from bgcalc.freqs.storage import find_cached_result
 from bgcalc.pquery.storage import stored_to_fs
+from search_backend import backend_for_corpus
 
 """
 This module contains function for calculating Paradigmatic queries
@@ -82,6 +83,7 @@ async def calc_merged_freqs(
     user_id -- user ID
     collator_locale -- a locale used for collation within the current corpus
     """
+    freq_service = backend_for_corpus(pquery.corpname).freqs
     specif_args = []
     specif_futures = []
     for conc_id in pquery.conc_ids:
@@ -89,7 +91,7 @@ async def calc_merged_freqs(
             pquery=pquery, conc_id=conc_id, raw_queries=raw_queries, subcpath=subcpath, user_id=user_id,
             collator_locale=collator_locale)
         specif_args.append(freq_args)
-        specif_futures.append(asyncio.create_task(calculate_freqs_bg(freq_args)))
+        specif_futures.append(asyncio.create_task(freq_service.calculate_raw(freq_args)))
 
     # calculate auxiliary data for the "(almost) never" condition
     cond1_args = []
@@ -100,7 +102,7 @@ async def calc_merged_freqs(
                 pquery=pquery, conc_id=conc_id, raw_queries=raw_queries, subcpath=subcpath, user_id=user_id,
                 collator_locale=collator_locale, flimit_override=1)
             cond1_args.append(freq_args)
-            cond1_futures.append(asyncio.create_task(calculate_freqs_bg(freq_args)))
+            cond1_futures.append(asyncio.create_task(freq_service.calculate_raw(freq_args)))
 
     # calculate auxiliary data (the superset here) for the "(almost) always" condition
     cond2_args = None
@@ -110,7 +112,7 @@ async def calc_merged_freqs(
             pquery=pquery, conc_id=pquery.conc_superset.conc_id, raw_queries=raw_queries, subcpath=subcpath,
             user_id=user_id, collator_locale=collator_locale)
         cond2_args = freq_args
-        cond2_future = asyncio.create_task(calculate_freqs_bg(freq_args))
+        cond2_future = asyncio.create_task(freq_service.calculate_raw(freq_args))
 
     # merge frequencies of individual realizations
     realizations = await asyncio.gather(*specif_futures)

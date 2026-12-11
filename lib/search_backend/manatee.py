@@ -25,7 +25,8 @@ as they (indirectly) depend on corplib which depends on this package.
 from typing import Dict, List, Tuple
 
 from .abstract import (
-    BACKEND_MANATEE, BackendCapabilities, ConcCalcStatus, ConcordanceService, ConcQuery, SearchBackend)
+    BACKEND_MANATEE, BackendCapabilities, CollService, ConcCalcStatus, ConcordanceService, ConcQuery, FreqService,
+    SearchBackend)
 
 
 class ManateeConcordanceService(ConcordanceService):
@@ -87,6 +88,63 @@ class ManateeConcordanceService(ConcordanceService):
         return Kwic(corp, conc, all_corp_merged_posattrs)
 
 
+class ManateeFreqService(FreqService):
+    """
+    Frequency distributions are calculated by Manatee in workers
+    and cached in the file system (see bgcalc.freqs).
+    """
+
+    async def calculate(self, args):
+        from bgcalc.freqs import calculate_freqs
+        return await calculate_freqs(args)
+
+    async def calculate_raw(self, args):
+        from bgcalc.freqs import calculate_freqs_bg
+        return await calculate_freqs_bg(args)
+
+    async def calculate_2d(self, args):
+        from bgcalc.freqs import calculate_freq2d
+        return await calculate_freq2d(args)
+
+    def dispersion(self, conc, resolution):
+        from conclib.freq import FreqDispersionBin
+        conc_begs, _ = conc.xdistribution([0] * resolution, 101)
+        abs_freq = []
+        last_valid_item = None
+        for beg in reversed(conc_begs):
+            # if beg is 0, it means there are no concordances in the bin
+            if beg > 0:
+                if last_valid_item is None:
+                    abs_freq.append(int(conc.size()) - beg)
+                else:
+                    # `last_valid_item - beg` is number of concordances
+                    # between beginnig of last non empty bin and the beginning of current bin
+                    # (for cycle is going backwards)
+                    abs_freq.append(last_valid_item - beg)
+                last_valid_item = beg
+            else:
+                abs_freq.append(0)
+        return [
+            FreqDispersionBin(
+                100 * i / len(conc_begs),
+                100 * (i + 0.5) / len(conc_begs),
+                100 * (i + 1) / len(conc_begs),
+                freq,
+            ) for i, freq in enumerate(reversed(abs_freq))
+        ]
+
+
+class ManateeCollService(CollService):
+    """
+    Collocations are calculated by Manatee in workers and cached
+    in the file system (see bgcalc.coll_calc).
+    """
+
+    async def calculate(self, args):
+        from bgcalc.coll_calc import calculate_colls
+        return await calculate_colls(args)
+
+
 class ManateeBackend(SearchBackend):
     """
     The default search backend based on the Manatee library.
@@ -96,6 +154,10 @@ class ManateeBackend(SearchBackend):
     _capabilities = BackendCapabilities()
 
     _conc = ManateeConcordanceService()
+
+    _freqs = ManateeFreqService()
+
+    _colls = ManateeCollService()
 
     @property
     def ident(self) -> str:
@@ -108,3 +170,11 @@ class ManateeBackend(SearchBackend):
     @property
     def conc(self) -> ConcordanceService:
         return self._conc
+
+    @property
+    def freqs(self) -> FreqService:
+        return self._freqs
+
+    @property
+    def colls(self) -> CollService:
+        return self._colls
