@@ -28,8 +28,9 @@ from typing import Dict, List, Tuple
 import aiofiles.os
 
 from .abstract import (
-    BACKEND_MANATEE, BackendCapabilities, CollService, ConcCalcStatus, ConcordanceService, ConcQuery, DetailService,
-    FreqService, SearchBackend, SubcorpusCalcTask, SubcorpusService, TextTypesService)
+    BACKEND_MANATEE, BackendCapabilities, CalcTask, CollService, ConcCalcStatus, ConcordanceService, ConcQuery,
+    DetailService, FreqService, KeywordsService, ListCalcResult, SearchBackend, SubcorpusService, TextTypesService,
+    WordlistService)
 
 
 class ManateeConcordanceService(ConcordanceService):
@@ -180,6 +181,11 @@ class ManateeTextTypesService(TextTypesService):
         return StructNormsCalc(corp, structname, subcnorm)
 
 
+def _subc_root() -> str:
+    import settings
+    return settings.get('corpora', 'subcorpora_dir')
+
+
 class ManateeSubcorpusService(SubcorpusService):
     """
     Subcorpora are stored as Manatee .subc files in the 'corpora.subcorpora_dir'
@@ -189,12 +195,8 @@ class ManateeSubcorpusService(SubcorpusService):
     """
 
     @staticmethod
-    def _subc_root() -> str:
-        import settings
-        return settings.get('corpora', 'subcorpora_dir')
-
-    def _data_path(self, subc_id) -> str:
-        return os.path.join(self._subc_root(), subc_id.data_path)
+    def _data_path(subc_id) -> str:
+        return os.path.join(_subc_root(), subc_id.data_path)
 
     async def create(
             self, corp, subc_id, specification, tt_query, author, replace_existing=False, time_limit=None):
@@ -215,7 +217,7 @@ class ManateeSubcorpusService(SubcorpusService):
 
         if tt_query and len(tt_query) == 1 and not specification.has_aligned_corpora():
             await create_subcorpus(full_path, corp, tt_query[0][0], tt_query[0][1])
-            subc = await CorpusFactory(self._subc_root()).get_corpus(subc_id, no_cache_read=True)
+            subc = await CorpusFactory(_subc_root()).get_corpus(subc_id, no_cache_read=True)
             with plugins.runtime.SUBC_STORAGE as sr:
                 await sr.create(
                     ident=subc_id.id,
@@ -230,10 +232,80 @@ class ManateeSubcorpusService(SubcorpusService):
             object.__class__,
             (author, specification, subc_id, full_path),
             time_limit=time_limit)
-        return SubcorpusCalcTask(ident=res.id, status=res.status)
+        return CalcTask(ident=res.id, status=res.status)
 
     async def delete_data(self, subc_id):
         await aiofiles.os.unlink(self._data_path(subc_id))
+
+
+async def _send_worker_task(name: str, args: Tuple):
+    import bgcalc
+    import settings
+    worker = bgcalc.calc_backend_client(settings)
+    return await worker.send_task(name, object.__class__, args=args)
+
+
+async def _handle_worker_result(bg_result, user_id: int, attrname: str) -> ListCalcResult:
+    """
+    Process a result of a word list/keywords worker task. In case a subcorpus
+    misses its frequency files (.frq etc.), their calculation is started.
+    """
+    from bgcalc.freqs import build_arf_db
+    from corplib import CorpusFactory
+    from corplib.abstract import SubcorpusIdent
+    from corplib.errors import MissingSubCorpFreqFile
+
+    if isinstance(bg_result, MissingSubCorpFreqFile):
+        corp = await CorpusFactory(_subc_root()).get_corpus(
+            bg_result.corpname
+            if bg_result.usesubcorp is None else
+            SubcorpusIdent(bg_result.usesubcorp, bg_result.corpname))
+        data_calc = await build_arf_db(user_id, corp, attrname)
+        if type(data_calc) is list:
+            return ListCalcResult(aux_data_tasks=data_calc)
+        return ListCalcResult(aux_data_calc_running=True)
+    elif isinstance(bg_result, Exception):
+        raise bg_result
+    return ListCalcResult()
+
+
+class ManateeWordlistService(WordlistService):
+    """
+    Word lists are calculated by a worker (see worker.general.get_wordlist)
+    """
+
+    async def calculate(self, corp, form, user_id):
+        async_res = await _send_worker_task('get_wordlist', (corp.portable_ident, form.to_dict(), corp.size))
+        return await _handle_worker_result(await async_res.get(), user_id, form.wlattr)
+
+    async def submit(self, corp, form):
+        async_res = await _send_worker_task('get_wordlist', (corp.portable_ident, form.to_dict(), corp.size))
+        return CalcTask(ident=async_res.id, status=async_res.status)
+
+    async def aux_data_status(self, corp, attrname):
+        from bgcalc.freqs import build_arf_db_status
+        return await build_arf_db_status(corp, attrname)
+
+
+class ManateeKeywordsService(KeywordsService):
+    """
+    Keywords are calculated by a worker (see worker.general.get_keywords)
+    """
+
+    @staticmethod
+    def _ref_corp_ident(form):
+        from corplib.abstract import SubcorpusIdent
+        return SubcorpusIdent(form.ref_usesubcorp, form.ref_corpname) if form.ref_usesubcorp else form.ref_corpname
+
+    async def calculate(self, corp, form, user_id, max_items):
+        async_res = await _send_worker_task(
+            'get_keywords', (corp.portable_ident, self._ref_corp_ident(form), form.to_dict(), max_items))
+        return await _handle_worker_result(await async_res.get(), user_id, form.wlattr)
+
+    async def submit(self, corp, form, max_items):
+        async_res = await _send_worker_task(
+            'get_keywords', (corp.portable_ident, self._ref_corp_ident(form), form.to_dict(), max_items))
+        return CalcTask(ident=async_res.id, status=async_res.status)
 
 
 class ManateeBackend(SearchBackend):
@@ -255,6 +327,10 @@ class ManateeBackend(SearchBackend):
     _texttypes = ManateeTextTypesService()
 
     _subcorpora = ManateeSubcorpusService()
+
+    _wordlist = ManateeWordlistService()
+
+    _keywords = ManateeKeywordsService()
 
     @property
     def ident(self) -> str:
@@ -287,3 +363,11 @@ class ManateeBackend(SearchBackend):
     @property
     def subcorpora(self) -> SubcorpusService:
         return self._subcorpora
+
+    @property
+    def wordlist(self) -> WordlistService:
+        return self._wordlist
+
+    @property
+    def keywords(self) -> KeywordsService:
+        return self._keywords

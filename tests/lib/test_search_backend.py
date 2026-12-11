@@ -20,7 +20,7 @@ from search_backend import (
     backend_id_for_corpus, get_backend, require_same_backend)
 from search_backend.abstract import (
     BackendCapabilities, CollService, ConcordanceService, DetailService, FreqService,
-    SubcorpusService, TextTypesService)
+    KeywordsService, SubcorpusService, TextTypesService, WordlistService)
 
 SECT = 'search_backends'
 
@@ -110,6 +110,8 @@ class ManateeConcordanceServiceTest(unittest.TestCase):
         self.assertIsInstance(backend.detail, DetailService)
         self.assertIsInstance(backend.texttypes, TextTypesService)
         self.assertIsInstance(backend.subcorpora, SubcorpusService)
+        self.assertIsInstance(backend.wordlist, WordlistService)
+        self.assertIsInstance(backend.keywords, KeywordsService)
 
     def test_kwic_implements_abstract(self):
         try:

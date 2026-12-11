@@ -17,17 +17,20 @@
 # 02110-1301, USA.
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Dict, FrozenSet, List, Optional, Sequence, Tuple, Union
 
 from action.errors import UserReadableException
 from dataclasses_json import dataclass_json
 
 if TYPE_CHECKING:
+    from action.argmapping.keywords import KeywordsFormArgs
     from action.argmapping.subcorpus import (
         CreateSubcorpusArgs, CreateSubcorpusRawCQLArgs, CreateSubcorpusWithinArgs)
+    from action.argmapping.wordlist import WordlistFormArgs
     from bgcalc.coll_calc import CalculateCollsResult, CollCalcArgs
     from bgcalc.freqs.types import Freq2DCalcArgs, FreqCalcArgs, FreqCalcResult
+    from bgcalc.task import AsyncTaskStatus
     from conclib.abstract import AbstractConcordance
     from conclib.freq import FreqDispersionBin
     from corplib.abstract import AbstractKCorpus, SubcorpusIdent
@@ -98,6 +101,39 @@ class BackendCapabilities:
         ans = self.to_dict()
         ans['conc_ops'] = sorted(self.conc_ops)
         return ans
+
+
+@dataclass
+class CalcTask:
+    """
+    A reference to an unfinished asynchronous calculation
+    (e.g. a worker task)
+    """
+    ident: str
+    status: str
+
+
+@dataclass
+class ListCalcResult:
+    """
+    A result of a word list or keywords calculation. The calculated
+    data are stored in respective result caches (see bgcalc.wordlist
+    and bgcalc.keywords).
+    """
+    aux_data_tasks: List['AsyncTaskStatus'] = field(default_factory=list)
+    """
+    If not empty, the backend must prepare auxiliary data first
+    (e.g. Manatee's subcorpus frequency files). The client should
+    wait for the tasks and submit the calculation again.
+    """
+    aux_data_calc_running: bool = False
+    """
+    The auxiliary data are being calculated by an earlier request
+    """
+
+    @property
+    def aux_data_avail(self) -> bool:
+        return not self.aux_data_tasks and not self.aux_data_calc_running
 
 
 @dataclass
@@ -325,15 +361,6 @@ class TextTypesService(ABC):
         pass
 
 
-@dataclass
-class SubcorpusCalcTask:
-    """
-    A reference to an unfinished subcorpus calculation
-    """
-    ident: str
-    status: str
-
-
 class SubcorpusService(ABC):
     """
     SubcorpusService materializes subcorpora within a search backend.
@@ -353,7 +380,7 @@ class SubcorpusService(ABC):
             tt_query: Optional[List[Tuple[str, str]]],
             author: Dict[str, Any],
             replace_existing: bool = False,
-            time_limit: Optional[int] = None) -> Optional[SubcorpusCalcTask]:
+            time_limit: Optional[int] = None) -> Optional[CalcTask]:
         """
         Create a subcorpus and store its definition via the subc_storage plug-in.
 
@@ -380,6 +407,59 @@ class SubcorpusService(ABC):
         """
         Delete backend's data of a subcorpus. Subcorpus definition
         (stored in the subc_storage plug-in) is not affected.
+        """
+        pass
+
+
+class WordlistService(ABC):
+    """
+    WordlistService calculates word lists. Results are stored in the word
+    list result cache (see bgcalc.wordlist.require_existing_wordlist).
+    """
+
+    @abstractmethod
+    async def calculate(
+            self, corp: 'AbstractKCorpus', form: 'WordlistFormArgs', user_id: int) -> ListCalcResult:
+        """
+        Calculate a word list and wait for the result.
+        """
+        pass
+
+    @abstractmethod
+    async def submit(self, corp: 'AbstractKCorpus', form: 'WordlistFormArgs') -> CalcTask:
+        """
+        Start a word list calculation without waiting for the result.
+        """
+        pass
+
+    @abstractmethod
+    async def aux_data_status(self, corp: 'AbstractKCorpus', attrname: str) -> float:
+        """
+        Get a progress (0..100) of auxiliary data preparation as triggered
+        by calculate() (see ListCalcResult.aux_data_tasks).
+        """
+        pass
+
+
+class KeywordsService(ABC):
+    """
+    KeywordsService calculates keywords of a corpus compared to a reference corpus.
+    Results are stored in the keywords result cache (see bgcalc.keywords.require_existing_keywords).
+    """
+
+    @abstractmethod
+    async def calculate(
+            self, corp: 'AbstractKCorpus', form: 'KeywordsFormArgs', user_id: int, max_items: int) -> ListCalcResult:
+        """
+        Calculate keywords and wait for the result. The reference (sub)corpus
+        is specified by the form (ref_corpname, ref_usesubcorp).
+        """
+        pass
+
+    @abstractmethod
+    async def submit(self, corp: 'AbstractKCorpus', form: 'KeywordsFormArgs', max_items: int) -> CalcTask:
+        """
+        Start a keywords calculation without waiting for the result.
         """
         pass
 
@@ -431,6 +511,16 @@ class SearchBackend(ABC):
     @property
     @abstractmethod
     def subcorpora(self) -> SubcorpusService:
+        pass
+
+    @property
+    @abstractmethod
+    def wordlist(self) -> WordlistService:
+        pass
+
+    @property
+    @abstractmethod
+    def keywords(self) -> KeywordsService:
         pass
 
     def require(self, feature: str):
