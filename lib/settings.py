@@ -35,7 +35,8 @@ _meta: Dict[str, Any] = {}
 _help_links: Dict[str, Any] = {}
 
 SECTIONS = (
-    'theme', 'global', 'sessions', 'calc_backend', 'job_scheduler', 'mailing', 'logging', 'corpora', 'fcs', 'plugins')
+    'theme', 'global', 'sessions', 'calc_backend', 'job_scheduler', 'mailing', 'logging', 'corpora', 'search_backends',
+    'fcs', 'plugins')
 
 DEFAULT_DATETIME_FORMAT = '%Y-%m-%d %H:%M:%S'
 _IS_LOADED = False

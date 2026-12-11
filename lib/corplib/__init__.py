@@ -31,6 +31,7 @@ import plugins
 from corplib.subcorpus import SubcorpusIdent, SubcorpusRecord
 from plugin_types.corparch.corpus import (
     DefaultManateeCorpusInfo, ManateeCorpusInfo)
+from search_backend import BACKEND_MANATEE, backend_id_for_corpus
 
 from .corpus import AbstractKCorpus, KCorpus
 from .errors import (
@@ -119,6 +120,12 @@ class CorpusFactory:
                 'CorpusFactory not configured for creating subcorpora instances')
         corpname = corp_ident.corpus_name if isinstance(corp_ident, SubcorpusIdent) else corp_ident
         subc_id = corp_ident.id if isinstance(corp_ident, SubcorpusIdent) else ''
+        backend_id = backend_id_for_corpus(corpname)
+        if backend_id != BACKEND_MANATEE:
+            return ErrorCorpus(
+                CorpusInstantiationError(f'search backend "{backend_id}" is not supported yet'),
+                corpname,
+            )
         registry_file = await self._ensure_reg_file(corpname, corp_variant)
         cache_key = (registry_file, subc_id)
         if cache_key in self._cache and not no_cache_read:

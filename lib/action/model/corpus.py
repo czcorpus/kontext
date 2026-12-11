@@ -48,6 +48,8 @@ from corplib.subcorpus import SubcorpusRecord
 from main_menu.model import EventTriggeringItem, MainMenu
 from plugin_types.corparch.corpus import (
     BrokenCorpusInfo, CorpusInfo, StructAttrInfo)
+from search_backend import (
+    SearchBackend, UnsupportedBackendFeature, get_backend, require_same_backend)
 from texttypes.model import TextTypes
 
 T = TypeVar('T')
@@ -291,6 +293,8 @@ class CorpusActionModel(UserActionModel):
                 raise UserReadableException(
                     f'Invalid argument value {self.args.maincorp} for "maincorp"',
                     code=422)
+            if self.args.align:
+                require_same_backend(self.args.corpname, *self.args.align)
 
         except ValueError as ex:
             raise UserReadableException(ex)
@@ -446,6 +450,13 @@ class CorpusActionModel(UserActionModel):
         return self._curr_corpus
 
     @property
+    def search_backend(self) -> SearchBackend:
+        """
+        Return the search backend serving the current corpus
+        """
+        return get_backend(self.corp.backend_id)
+
+    @property
     def tt(self) -> TextTypes:
         """
         Provides access to text types of the current corpus
@@ -498,6 +509,10 @@ class CorpusActionModel(UserActionModel):
         result['corpname'] = getattr(self.args, 'corpname')
         result['align'] = getattr(self.args, 'align')
         result['human_corpname'] = self.corp.human_readable_corpname
+        try:
+            result['search_backend'] = self.search_backend.export_client_conf()
+        except UnsupportedBackendFeature:
+            result['search_backend'] = None
         result['corp_size'] = self.corp.size
 
         if self.corp.subcorpus_id:

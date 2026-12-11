@@ -16,6 +16,7 @@ from typing import Any, Awaitable, List
 from corplib import SubcorpusIdent
 from corplib.abstract import AbstractKCorpus
 from manatee import Corpus
+from search_backend import backend_id_for_corpus
 
 
 class EmptyCorpus(AbstractKCorpus):
@@ -44,6 +45,10 @@ class EmptyCorpus(AbstractKCorpus):
     @property
     def corpname(self):
         return self._corpname
+
+    @property
+    def backend_id(self) -> str:
+        return backend_id_for_corpus(self._corpname)
 
     @property
     def human_readable_corpname(self):
