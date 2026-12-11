@@ -699,6 +699,17 @@
                                 <data type="positiveInteger" />
                             </element>
                         </optional>
+                        <optional>
+                            <element name="pando_servers">
+                                <a:documentation>Corpora served directly by a pando-server (without FQS); mostly for development</a:documentation>
+                                <zeroOrMore>
+                                    <element name="item">
+                                        <attribute name="corpus" />
+                                        <text />
+                                    </element>
+                                </zeroOrMore>
+                            </element>
+                        </optional>
                     </interleave>
                 </element>
             </optional>

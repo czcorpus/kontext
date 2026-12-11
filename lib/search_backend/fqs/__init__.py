@@ -1,0 +1,147 @@
+# Copyright (c) 2026 Charles University, Faculty of Arts,
+#                    Department of Linguistics
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; version 2
+# dated June, 1991.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA
+# 02110-1301, USA.
+
+"""
+The Pando search backend (Pando reached via the FQS server or directly
+via pando-server). Configuration (see search_backend/__init__.py):
+
+    <search_backends>
+        ...
+        <fqs_url>http://localhost:8787</fqs_url>
+        <fqs_jwt_secret>...</fqs_jwt_secret>
+        <fqs_timeout_secs>60</fqs_timeout_secs>
+        <pando_servers>   <!-- optional: corpora served directly by pando-server -->
+            <item corpus="susanne">http://localhost:8765</item>
+        </pando_servers>
+    </search_backends>
+"""
+
+import time
+from typing import Dict, Tuple
+
+import settings
+
+from ..abstract import (
+    ALL_CONC_OPS, BACKEND_FQS, BackendCapabilities, CollService, ConcordanceService, DetailService, FreqService,
+    KeywordsService, SearchBackend, SubcorpusService, TextTypesService, UnsupportedBackendFeature, WordlistService)
+from .client import PandoClient, PandoClientConf
+from .conc import SUPPORTED_OPS, FqsConcordanceService
+from .corpus import INFO_CACHE_TTL_SECS, FqsKCorpus, PandoCorpusInfo
+
+SETTINGS_SECTION = 'search_backends'
+
+
+def load_client_conf() -> PandoClientConf:
+    items = settings.get_full(SETTINGS_SECTION, 'pando_servers')
+    pando_servers = {}
+    if isinstance(items, list):  # list items => [(value, attributes), ...]
+        for url, attrs in items:
+            if url and attrs.get('corpus'):
+                pando_servers[attrs['corpus']] = url.strip()
+    return PandoClientConf(
+        fqs_url=settings.get(SETTINGS_SECTION, 'fqs_url'),
+        fqs_jwt_secret=settings.get(SETTINGS_SECTION, 'fqs_jwt_secret'),
+        pando_servers=pando_servers,
+        timeout_secs=float(settings.get(SETTINGS_SECTION, 'fqs_timeout_secs', 60) or 60))
+
+
+class _Unsupported:
+    """
+    A placeholder for a service the backend does not provide (yet).
+    Any access to the service's functions raises UnsupportedBackendFeature.
+    """
+
+    def __init__(self, name: str):
+        self._name = name
+
+    def __getattr__(self, item):
+        raise UnsupportedBackendFeature(f'Function "{self._name}" is not supported by the search backend "fqs"')
+
+
+class FqsBackend(SearchBackend):
+
+    _capabilities = BackendCapabilities(
+        conc_ops=frozenset(SUPPORTED_OPS & ALL_CONC_OPS),
+        aligned_corpora=False,
+        freqs=False,
+        collocations=False,
+        coll_measures='',
+        dispersion=False,
+        wordlist=False,
+        keywords=False,
+        pquery=False,
+        subcorpora=False,
+        line_groups=False)
+
+    def __init__(self, conf: PandoClientConf):
+        self._client = PandoClient(conf)
+        self._conc = FqsConcordanceService(self._client)
+        self._corp_info_cache: Dict[str, Tuple[float, PandoCorpusInfo]] = {}
+
+    @property
+    def client(self) -> PandoClient:
+        return self._client
+
+    async def get_corpus(self, corpname: str, no_cache_read: bool = False) -> FqsKCorpus:
+        cached = self._corp_info_cache.get(corpname)
+        if cached and not no_cache_read and time.time() - cached[0] < INFO_CACHE_TTL_SECS:
+            info = cached[1]
+        else:
+            info = PandoCorpusInfo(await self._client.get(corpname, '/info'))
+            self._corp_info_cache[corpname] = (time.time(), info)
+        return FqsKCorpus(corpname, info)
+
+    @property
+    def ident(self) -> str:
+        return BACKEND_FQS
+
+    @property
+    def capabilities(self) -> BackendCapabilities:
+        return self._capabilities
+
+    @property
+    def conc(self) -> ConcordanceService:
+        return self._conc
+
+    @property
+    def freqs(self) -> FreqService:
+        return _Unsupported('freqs')
+
+    @property
+    def colls(self) -> CollService:
+        return _Unsupported('collocations')
+
+    @property
+    def detail(self) -> DetailService:
+        return _Unsupported('detail')
+
+    @property
+    def texttypes(self) -> TextTypesService:
+        return _Unsupported('texttypes')
+
+    @property
+    def subcorpora(self) -> SubcorpusService:
+        return _Unsupported('subcorpora')
+
+    @property
+    def wordlist(self) -> WordlistService:
+        return _Unsupported('wordlist')
+
+    @property
+    def keywords(self) -> KeywordsService:
+        return _Unsupported('keywords')

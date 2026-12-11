@@ -268,8 +268,8 @@ async def view_conc(
 
             kwic = amodel.search_backend.conc.kwic(amodel.corp, conc, await amodel.get_all_corp_merged_posattrs())
 
-            out['Sort_idx'] = kwic.get_sort_idx(q=amodel.args.q, pagesize=amodel.args.pagesize)
-            out.update(asdict(kwic.kwicpage(kwic_args)))
+            out['Sort_idx'] = await kwic.get_sort_idx(q=amodel.args.q, pagesize=amodel.args.pagesize)
+            out.update(asdict(await kwic.kwicpage(kwic_args)))
             out.update(await amodel.get_conc_sizes(conc))
     except UnknownConcordanceAction as ex:
         raise UserReadableException(str(ex))
@@ -445,8 +445,8 @@ async def restore_conc(amodel: ConcActionModel, req: KRequest, resp: KResponse):
                     amodel.plugin_ctx, corpus_info.tokens_linking.providers,
                     [amodel.args.corpname] + amodel.args.align)
             kwic = amodel.search_backend.conc.kwic(amodel.corp, conc, await amodel.get_all_corp_merged_posattrs())
-            out['Sort_idx'] = kwic.get_sort_idx(q=amodel.args.q, pagesize=amodel.args.pagesize)
-            out.update(asdict(kwic.kwicpage(kwic_args)))
+            out['Sort_idx'] = await kwic.get_sort_idx(q=amodel.args.q, pagesize=amodel.args.pagesize)
+            out.update(asdict(await kwic.kwicpage(kwic_args)))
             out.update(await amodel.get_conc_sizes(conc))
             if req.args.get('next') == 'freqs':
                 out['next_action'] = 'freqs'
@@ -1085,7 +1085,7 @@ async def ajax_get_first_line_select_page(amodel: ConcActionModel, req: KRequest
         asnc=False, cutoff=amodel.args.cutoff)
     amodel.apply_linegroups(conc)
     kwic = amodel.search_backend.conc.kwic(amodel.corp, conc, await amodel.get_all_corp_merged_posattrs())
-    return {'first_page': int((kwic.get_groups_first_line() - 1) / amodel.args.pagesize) + 1}
+    return {'first_page': int(((await kwic.get_groups_first_line()) - 1) / amodel.args.pagesize) + 1}
 
 
 @bp.route('/ajax_rename_line_group', ['POST'])
@@ -1285,7 +1285,7 @@ async def saveconc(amodel: ConcActionModel, req: KRequest[SaveConcArgs], resp: K
                         amodel.plugin_ctx,
                         corpus_info.tokens_linking.providers,
                         [amodel.args.corpname] + amodel.args.align)
-                data = kwic.kwicpage(kwic_args)
+                data = await kwic.kwicpage(kwic_args)
 
                 maxcontext = int(amodel.corp.get_conf('MAXCONTEXT'))
                 if maxcontext:

@@ -31,7 +31,7 @@ import plugins
 from corplib.subcorpus import SubcorpusIdent, SubcorpusRecord
 from plugin_types.corparch.corpus import (
     DefaultManateeCorpusInfo, ManateeCorpusInfo)
-from search_backend import BACKEND_MANATEE, backend_id_for_corpus
+from search_backend import BACKEND_FQS, BACKEND_MANATEE, backend_id_for_corpus, get_backend
 
 from .corpus import AbstractKCorpus, KCorpus
 from .errors import (
@@ -121,9 +121,11 @@ class CorpusFactory:
         corpname = corp_ident.corpus_name if isinstance(corp_ident, SubcorpusIdent) else corp_ident
         subc_id = corp_ident.id if isinstance(corp_ident, SubcorpusIdent) else ''
         backend_id = backend_id_for_corpus(corpname)
-        if backend_id != BACKEND_MANATEE:
+        if backend_id == BACKEND_FQS:
+            return await self._get_fqs_corpus(corpname, subc_id, no_cache_read)
+        elif backend_id != BACKEND_MANATEE:
             return ErrorCorpus(
-                CorpusInstantiationError(f'search backend "{backend_id}" is not supported yet'),
+                CorpusInstantiationError(f'search backend "{backend_id}" is not supported'),
                 corpname,
             )
         registry_file = await self._ensure_reg_file(corpname, corp_variant)
@@ -151,6 +153,22 @@ class CorpusFactory:
             kcorp = KCorpus(corp, corpname)
             self._cache[cache_key] = kcorp
         return kcorp
+
+    async def _get_fqs_corpus(self, corpname: str, subc_id: str, no_cache_read: bool) -> AbstractKCorpus:
+        if subc_id:
+            return ErrorCorpus(
+                CorpusInstantiationError('subcorpora are not supported by the search backend "fqs" yet'),
+                corpname, subc_id)
+        cache_key = (f'fqs:{corpname}', '')
+        if cache_key in self._cache and not no_cache_read:
+            return self._cache[cache_key]
+        try:
+            corp = await get_backend(BACKEND_FQS).get_corpus(corpname, no_cache_read)
+        except Exception as ex:
+            logging.getLogger(__name__).error(f'Failed to load corpus {corpname} from the search backend: {ex}')
+            return ErrorCorpus(CorpusInstantiationError(f'Failed to load corpus {corpname}: {ex}'), corpname)
+        self._cache[cache_key] = corp
+        return corp
 
     async def get_info(self, corpus_id: str) -> ManateeCorpusInfo:
         """

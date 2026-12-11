@@ -141,14 +141,14 @@ class AbstractKwic(ABC):
     """
 
     @abstractmethod
-    def kwicpage(self, args: 'KwicPageArgs') -> KwicPageData:
+    async def kwicpage(self, args: 'KwicPageArgs') -> KwicPageData:
         """
         Generate a page of KWIC lines (including aligned corpora lines if requested)
         """
         pass
 
     @abstractmethod
-    def get_sort_idx(self, q=(), pagesize: int = 20) -> List[Dict[str, Any]]:
+    async def get_sort_idx(self, q=(), pagesize: int = 20) -> List[Dict[str, Any]]:
         """
         In case sorting is active, return a list of first letters of sorted lines
         along with a respective page number so user can jump to a "letter"
@@ -156,7 +156,7 @@ class AbstractKwic(ABC):
         pass
 
     @abstractmethod
-    def get_groups_first_line(self) -> int:
+    async def get_groups_first_line(self) -> int:
         """
         Return the first line (1-based) of a concordance sorted by line groups
         """

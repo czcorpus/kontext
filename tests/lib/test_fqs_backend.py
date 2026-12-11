@@ -1,0 +1,131 @@
+# Copyright (c) 2026 Charles University, Faculty of Arts,
+#                    Department of Linguistics
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; version 2
+# dated June, 1991.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+
+import base64
+import hashlib
+import hmac
+import json
+import unittest
+
+try:
+    import plugins  # noqa: F401 (the same import order as in the app prevents a circular import)
+    from search_backend.fqs.client import make_jwt
+    from search_backend.fqs.conc import (
+        UnsupportedConcOperation, translate_filter, translate_ops, translate_sort)
+    from search_backend.fqs.corpus import FqsKCorpus, PandoCorpusInfo
+    from search_backend.fqs.kwic import KwicViewLines
+    IMPORT_ERROR = None
+except ImportError as ex:  # e.g. Manatee not installed (kwiclib)
+    IMPORT_ERROR = ex
+
+INFO = {
+    'size': 1000,
+    'attributes': [{'name': 'form', 'vocab': 100}, {'name': 'lemma', 'vocab': 80}, {'name': 'tag', 'vocab': 10}],
+    'structures': [
+        {'name': 'doc', 'regions': 3, 'region_attrs': [{'name': 'id', 'vocab': 3}, {'name': 'year', 'vocab': 2}]},
+        {'name': 's', 'regions': 0, 'region_attrs': []},
+        {'name': 'p', 'regions': 10, 'region_attrs': []},
+    ],
+}
+
+
+class FqsBackendTest(unittest.TestCase):
+
+    def setUp(self):
+        if IMPORT_ERROR:
+            self.skipTest(str(IMPORT_ERROR))
+        self.corp = FqsKCorpus('foo', PandoCorpusInfo(INFO))
+
+    def test_corpus_info(self):
+        self.assertEqual(self.corp.size, 1000)
+        self.assertEqual(self.corp.get_posattrs(), ['word', 'lemma', 'tag'])
+        self.assertEqual(self.corp.get_structs(), ['doc', 'p'])  # empty structures are omitted
+        self.assertEqual(self.corp.get_structattrs(), ['doc.id', 'doc.year'])
+        self.assertEqual(self.corp.get_conf('ATTRLIST'), 'word,lemma,tag')
+        self.assertEqual(self.corp.get_conf('DEFAULTATTR'), 'word')
+        self.assertEqual(self.corp.get_conf('FULLREF'), 'doc.id,doc.year')
+        self.assertEqual(self.corp.get_conf('UNKNOWN_KEY'), '')
+        self.assertEqual(self.corp.get_posattr_size('word'), 100)
+        self.assertEqual(self.corp.backend_id, 'fqs')
+
+    def test_sort(self):
+        cases = [
+            ('word/i 1>0', 'sort A by form %c on matchend[1]..matchend[1]'),
+            ('word/ -1<0~-3<0', 'sort A by form on match[-1]..match[-3]'),
+            ('lemma/ir 0<0~0>0', 'sort A by lemma %cr on match..matchend'),
+            ('doc.id/ -1<0', 'sort A by doc_id on match[-1]..match[-1]'),
+            ('tag/', 'sort A by tag'),
+        ]
+        for crit, expected in cases:
+            self.assertEqual(translate_sort(crit, self.corp), expected, crit)
+        for crit in ('word/i 1>0 lemma/ 0<0', 'word/ -1<1'):
+            with self.assertRaises(UnsupportedConcOperation, msg=crit):
+                translate_sort(crit, self.corp)
+
+    def test_filter(self):
+        cases = [
+            ('p-5 5 1 [tag="A.*"]', ('F1 = [tag="A.*"]', 'filter A by F1 on match[-5]..matchend[5]')),
+            ('n-1 -1 1 [word="of"]', ('F1 = [word="of"]', 'filter A not by F1 on match[-1]..match[-1]')),
+            ('p0 0 1 [lemma="x"]', ('F1 = [lemma="x"]', 'filter A by F1 on match..matchend')),
+            ('p1 3 1 [tag="N.*"]', ('F1 = [tag="N.*"]', 'filter A by F1 on matchend[1]..matchend[3]')),
+            ('P-5 5 -1 [lemma="x"]',
+             ('F1 = [lemma="x"]', 'filter A by F1 on match[-5]..matchend[5] rank -1 excluding match')),
+            ('N-2 2 1 [] []', ('F1 = [] []', 'filter A not by F1 on match[-2]..matchend[2] excluding match')),
+        ]
+        for op, expected in cases:
+            self.assertEqual(translate_filter(op, 'F1'), expected, op)
+        with self.assertRaises(UnsupportedConcOperation):
+            translate_filter('p-1:s 1:s 1 [tag="A.*"]', 'F1')
+
+    def test_ops(self):
+        recipe = translate_ops(['aword,[lemma="x"]'], self.corp)
+        self.assertTrue(recipe.is_plain_query)
+        self.assertEqual(recipe.default_attr, 'word')
+        self.assertEqual(recipe.request_base(), {'dialect': 'manatee-cql', 'default_attr': 'word'})
+        q = ['q[lemma="x"]', 'p-1 -1 1 [tag="J.*"]', 'sword/i 1>0', 'r100', 'f']
+        recipe = translate_ops(q, self.corp)
+        program = recipe.program('size A')
+        self.assertTrue(program.startswith(
+            'A = [lemma="x"]; F1 = [tag="J.*"]; filter A by F1 on match[-1]..match[-1]; '
+            'sort A by form %c on matchend[1]..matchend[1]; sample A 100 seed '))
+        self.assertIn('; shuffle A seed ', program)
+        self.assertTrue(program.endswith('; size A'))
+        # random operations must be reproducible (all pages of a concordance)
+        self.assertEqual(program, translate_ops(q, self.corp).program('size A'))
+        for q in (['Fdoc'], ['q[]', 'D'], ['q[]', 'Fdoc'], ['q[]', 'x-foo'], ['q[]', 'g1']):
+            with self.assertRaises(UnsupportedConcOperation, msg=str(q)):
+                translate_ops(q, self.corp)
+
+    def test_kwic_view_lines(self):
+        lines = KwicViewLines([
+            {'pos': 27, 'kwiclen': 1, 'ctxbeg': 22, 'linegroup': 0, 'refs': ['A01'],
+             'left': ['a b', '{}'], 'kwic': [' jury', '{col0 coll}'], 'right': [' c', '{}']}])
+        self.assertTrue(lines.nextline())
+        self.assertEqual(
+            (lines.get_pos(), lines.get_kwiclen(), lines.get_ctxbeg(), lines.get_linegroup(), lines.get_ref_list()),
+            (27, 1, 22, 0, ['A01']))
+        self.assertEqual(lines.get_kwic(), [' jury', '{col0 coll}'])
+        self.assertFalse(lines.nextline())
+
+    def test_jwt(self):
+        token = make_jwt('s3cret', {'role': 'user', 'exp': 1})
+        header, payload, sig = token.split('.')
+        pad = lambda s: s + '=' * (-len(s) % 4)  # noqa: E731
+        self.assertEqual(json.loads(base64.urlsafe_b64decode(pad(header))), {'alg': 'HS256', 'typ': 'JWT'})
+        self.assertEqual(json.loads(base64.urlsafe_b64decode(pad(payload))), {'role': 'user', 'exp': 1})
+        expected = hmac.new(b's3cret', f'{header}.{payload}'.encode(), hashlib.sha256).digest()
+        self.assertEqual(base64.urlsafe_b64decode(pad(sig)), expected)
+
+
+if __name__ == '__main__':
+    unittest.main()

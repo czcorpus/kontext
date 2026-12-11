@@ -218,7 +218,7 @@ class Kwic(AbstractKwic):
         self.conc = conc
         self.all_corp_merged_posattrs = all_corp_merged_posattrs
 
-    def kwicpage(self, args: KwicPageArgs) -> KwicPageData:
+    async def kwicpage(self, args: KwicPageArgs) -> KwicPageData:
         """
         Generates template data for page displaying provided concordance
 
@@ -521,6 +521,18 @@ class Kwic(AbstractKwic):
             prev = item
         return ans
 
+    def _create_kwiclines(self, args: KwicLinesArgs, structs: str):
+        """
+        Create a source of KWIC lines (an object with Manatee's KWICLines interface:
+        nextline, get_left, get_kwic, get_right, get_pos, get_kwiclen, get_ctxbeg,
+        get_linegroup, get_ref_list)
+        """
+        if isinstance(self.conc, InitialConc):
+            return EmptyKWiclines()
+        return manatee.KWICLines(
+            self.conc.corp(), self.conc.RS(True, args.fromline, args.toline), args.leftctx, args.rightctx,
+            args.attrs, args.ctxattrs, structs, args.refs)
+
     def kwiclines(self, args: KwicLinesArgs, corpname: str):
         """
         Generates list of 'kwic' (= keyword in context) lines according to
@@ -552,12 +564,7 @@ class Kwic(AbstractKwic):
             leftlabel, rightlabel = 'Left', 'Right'
         # self.conc.corp() must be used here instead of self.corpus
         # because in case of parallel corpora these two are different and only the latter one is correct
-        if isinstance(self.conc, InitialConc):
-            kl = EmptyKWiclines()
-        else:
-            kl = manatee.KWICLines(
-                self.conc.corp(), self.conc.RS(True, args.fromline, args.toline), args.leftctx, args.rightctx,
-                args.attrs, args.ctxattrs, all_structs, args.refs)
+        kl = self._create_kwiclines(args, all_structs)
         labelmap = args.labelmap.copy()
         labelmap['_'] = '_'
         maxleftsize = 0
@@ -640,7 +647,7 @@ class Kwic(AbstractKwic):
             line['rightspace'] = ' ' * (maxrightsize - line['rightsize'])
         return lines
 
-    def get_sort_idx(self, q=(), pagesize=20):
+    async def get_sort_idx(self, q=(), pagesize=20):
         """
         In case sorting is active this method generates shortcuts to pages where new
         first letter of sorted keys (it can be 'left', 'kwic', 'right') starts.
@@ -687,7 +694,7 @@ class Kwic(AbstractKwic):
                 pass
         return ans
 
-    def get_groups_first_line(self):
+    async def get_groups_first_line(self):
         if not isinstance(self.conc, InitialConc):
             kl = manatee.KWICLines(
                 self.conc.corp(),

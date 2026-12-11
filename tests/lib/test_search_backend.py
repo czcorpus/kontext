@@ -11,6 +11,7 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
 # GNU General Public License for more details.
 
+import asyncio
 import unittest
 
 import settings
@@ -124,7 +125,7 @@ class ManateeConcordanceServiceTest(unittest.TestCase):
         corp = EmptyCorpus('foo')
         kwic = get_backend(BACKEND_MANATEE).conc.kwic(corp, InitialConc(corp), {})
         self.assertIsInstance(kwic, AbstractKwic)
-        self.assertEqual(kwic.get_sort_idx(q=['aword,[]']), [])
+        self.assertEqual(asyncio.run(kwic.get_sort_idx(q=['aword,[]'])), [])
 
 
 if __name__ == '__main__':

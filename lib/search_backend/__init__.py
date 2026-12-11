@@ -37,6 +37,9 @@ of the main configuration:
         <fqs_url>http://localhost:8095</fqs_url>
         <fqs_jwt_secret>...</fqs_jwt_secret>
         <fqs_timeout_secs>60</fqs_timeout_secs>
+        <pando_servers>                     <!-- corpora served directly by a pando-server -->
+            <item corpus="susanne">http://localhost:8765</item>
+        </pando_servers>
     </search_backends>
 
 With no such section, all corpora are served by Manatee. A per-installation
@@ -84,6 +87,11 @@ def backend_id_for_corpus(corpus_id: str) -> str:
 
 
 def get_backend(backend_id: str) -> SearchBackend:
+    if backend_id == BACKEND_FQS and BACKEND_FQS not in _backends:
+        # created lazily: the backend needs a loaded configuration and it imports
+        # modules depending on this package
+        from .fqs import FqsBackend, load_client_conf
+        _backends[BACKEND_FQS] = FqsBackend(load_client_conf())
     try:
         return _backends[backend_id]
     except KeyError:
