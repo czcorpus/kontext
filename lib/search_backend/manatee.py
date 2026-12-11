@@ -25,8 +25,8 @@ as they (indirectly) depend on corplib which depends on this package.
 from typing import Dict, List, Tuple
 
 from .abstract import (
-    BACKEND_MANATEE, BackendCapabilities, CollService, ConcCalcStatus, ConcordanceService, ConcQuery, FreqService,
-    SearchBackend)
+    BACKEND_MANATEE, BackendCapabilities, CollService, ConcCalcStatus, ConcordanceService, ConcQuery, DetailService,
+    FreqService, SearchBackend)
 
 
 class ManateeConcordanceService(ConcordanceService):
@@ -145,6 +145,25 @@ class ManateeCollService(CollService):
         return await calculate_colls(args)
 
 
+class ManateeDetailService(DetailService):
+
+    def detail_context(
+            self, corp, pos, hitlen=1, detail_left_ctx=40, detail_right_ctx=40, attrs=None, structs='',
+            detail_ctx_incr=60):
+        import conclib
+        return conclib.get_detail_context(
+            corp=corp, pos=pos, hitlen=hitlen, detail_left_ctx=detail_left_ctx, detail_right_ctx=detail_right_ctx,
+            attrs=attrs, structs=structs, detail_ctx_incr=detail_ctx_incr)
+
+    def full_ref(self, corp, pos):
+        import conclib
+        return conclib.get_full_ref(corp=corp, pos=pos)
+
+    def matching_structattr(self, corp, struct, attr, val, search_attr):
+        import corplib
+        return corplib.matching_structattr(corp, struct, attr, val, search_attr)
+
+
 class ManateeBackend(SearchBackend):
     """
     The default search backend based on the Manatee library.
@@ -158,6 +177,8 @@ class ManateeBackend(SearchBackend):
     _freqs = ManateeFreqService()
 
     _colls = ManateeCollService()
+
+    _detail = ManateeDetailService()
 
     @property
     def ident(self) -> str:
@@ -178,3 +199,7 @@ class ManateeBackend(SearchBackend):
     @property
     def colls(self) -> CollService:
         return self._colls
+
+    @property
+    def detail(self) -> DetailService:
+        return self._detail

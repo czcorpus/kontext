@@ -23,7 +23,6 @@ from dataclasses import asdict, dataclass
 from typing import Any, Callable, Dict, List, Optional, Set, Union
 
 import conclib
-import corplib
 import bgcalc
 import mailing
 import plugins
@@ -651,7 +650,7 @@ def _widectx(amodel: ConcActionModel, position: int, left_ctx: int, right_ctx: i
     p_attrs = amodel.args.attrs.split(',')
     # prefer 'word' but allow other attr if word is off
     attrs = ['word'] if 'word' in p_attrs else p_attrs[0:1]
-    data = conclib.get_detail_context(
+    data = amodel.search_backend.detail.detail_context(
         corp=amodel.corp, pos=position, attrs=attrs, structs=amodel.args.structs, hitlen=amodel.args.hitlen,
         detail_left_ctx=left_ctx, detail_right_ctx=right_ctx)
     if left_ctx >= int(data['maxdetail']):
@@ -1123,7 +1122,7 @@ async def fullref(amodel: ConcActionModel, req: KRequest, resp: KResponse):
     """
     display a full reference
     """
-    return conclib.get_full_ref(corp=amodel.corp, pos=int(req.args.get('pos', '0')))
+    return amodel.search_backend.detail.full_ref(corp=amodel.corp, pos=int(req.args.get('pos', '0')))
 
 
 # TODO is corpus model enough?
@@ -1192,7 +1191,7 @@ async def matching_structattr(amodel: CorpusActionModel, req: KRequest, resp: KR
             is_invalid(req.args.get('attr_val')) or is_invalid(req.args.get('search_attr'))):
         raise UserReadableException('Invalid character in attribute/structure name/value')
 
-    ans, found, used = corplib.matching_structattr(
+    ans, found, used = amodel.search_backend.detail.matching_structattr(
         amodel.corp, req.args.get('struct'), req.args.get(
             'attr'), req.args.get('attr_val'),
         req.args.get('search_attr'))

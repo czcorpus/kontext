@@ -235,6 +235,47 @@ class CollService(ABC):
         pass
 
 
+class DetailService(ABC):
+    """
+    DetailService provides detailed information about individual positions
+    (tokens) of a corpus.
+    """
+
+    @abstractmethod
+    def detail_context(
+            self,
+            corp: 'AbstractKCorpus',
+            pos: int,
+            hitlen: int = 1,
+            detail_left_ctx: int = 40,
+            detail_right_ctx: int = 40,
+            attrs: Optional[List[str]] = None,
+            structs: str = '',
+            detail_ctx_incr: int = 60) -> Dict[str, Any]:
+        """
+        Get a wider context of a position (a hit) including arguments
+        for possible further context expansion.
+        """
+        pass
+
+    @abstractmethod
+    def full_ref(self, corp: 'AbstractKCorpus', pos: int) -> Dict[str, Any]:
+        """
+        Get values of all the reference attributes (see FULLREF) for a position
+        """
+        pass
+
+    @abstractmethod
+    def matching_structattr(
+            self, corp: 'AbstractKCorpus', struct: str, attr: str, val: str,
+            search_attr: str) -> Tuple[List[str], int, int]:
+        """
+        Find values of search_attr of structures where attr == val.
+        Returns (values, number of found values, number of used values).
+        """
+        pass
+
+
 class SearchBackend(ABC):
     """
     SearchBackend represents a search engine serving one or more corpora.
@@ -267,6 +308,11 @@ class SearchBackend(ABC):
     @property
     @abstractmethod
     def colls(self) -> CollService:
+        pass
+
+    @property
+    @abstractmethod
+    def detail(self) -> DetailService:
         pass
 
     def require(self, feature: str):
