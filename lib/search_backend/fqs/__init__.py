@@ -21,13 +21,10 @@ The Pando search backend (Pando reached via the FQS server or directly
 via pando-server). Configuration (see search_backend/__init__.py):
 
     <search_backends>
-        ...
-        <fqs_url>http://localhost:8787</fqs_url>
-        <fqs_jwt_secret>...</fqs_jwt_secret>
-        <fqs_timeout_secs>60</fqs_timeout_secs>
-        <pando_servers>   <!-- optional: corpora served directly by pando-server -->
-            <item corpus="susanne">http://localhost:8765</item>
-        </pando_servers>
+        <backends>
+            <item id="pando" type="fqs" url="http://localhost:8787" jwt_secret="..." timeout_secs="60" />
+            <item id="pando-dev" type="pando" url="http://localhost:8765" />  <!-- a direct pando-server -->
+        </backends>
     </search_backends>
 """
 
@@ -36,10 +33,8 @@ import logging
 import time
 from typing import Dict, Optional, Tuple
 
-import settings
-
 from ..abstract import (
-    ALL_CONC_OPS, BACKEND_FQS, BackendCapabilities, CollService, ConcordanceService, DetailService, FreqService,
+    ALL_CONC_OPS, BACKEND_FQS, BACKEND_PANDO, BackendCapabilities, CollService, ConcordanceService, DetailService, FreqService,
     KeywordsService, SearchBackend, SubcorpusService, TextTypesService, UnsupportedBackendFeature, WordlistService)
 from .client import PandoClient, PandoClientConf
 from .conc import SUPPORTED_OPS, FqsConcordanceService
@@ -51,21 +46,14 @@ from .freqs import FqsFreqService
 from .subcorpus import FqsSubcorpusService, pando_definition
 from .texttypes import FqsTextTypesService
 
-SETTINGS_SECTION = 'search_backends'
-
-
-def load_client_conf() -> PandoClientConf:
-    items = settings.get_full(SETTINGS_SECTION, 'pando_servers')
-    pando_servers = {}
-    if isinstance(items, list):  # list items => [(value, attributes), ...]
-        for url, attrs in items:
-            if url and attrs.get('corpus'):
-                pando_servers[attrs['corpus']] = url.strip()
+def client_conf_from_params(ident: str, backend_type: str, params: Dict[str, str]) -> PandoClientConf:
+    if not params.get('url'):
+        raise ValueError(f'Search backend "{ident}" has no url configured')
     return PandoClientConf(
-        fqs_url=settings.get(SETTINGS_SECTION, 'fqs_url'),
-        fqs_jwt_secret=settings.get(SETTINGS_SECTION, 'fqs_jwt_secret'),
-        pando_servers=pando_servers,
-        timeout_secs=float(settings.get(SETTINGS_SECTION, 'fqs_timeout_secs', 60) or 60))
+        url=params['url'].strip(),
+        is_fqs=backend_type == BACKEND_FQS,
+        jwt_secret=params.get('jwt_secret') or None,
+        timeout_secs=float(params.get('timeout_secs') or 60))
 
 
 class _Unsupported:
@@ -74,11 +62,13 @@ class _Unsupported:
     Any access to the service's functions raises UnsupportedBackendFeature.
     """
 
-    def __init__(self, name: str):
+    def __init__(self, name: str, backend_id: str):
         self._name = name
+        self._backend_id = backend_id
 
     def __getattr__(self, item):
-        raise UnsupportedBackendFeature(f'Function "{self._name}" is not supported by the search backend "fqs"')
+        raise UnsupportedBackendFeature(
+            f'Function "{self._name}" is not supported by the search backend "{self._backend_id}"')
 
 
 class FqsBackend(SearchBackend):
@@ -96,7 +86,9 @@ class FqsBackend(SearchBackend):
         subcorpora=True,
         line_groups=False)
 
-    def __init__(self, conf: PandoClientConf):
+    def __init__(self, ident: str, conf: PandoClientConf):
+        self._ident = ident
+        self._type = BACKEND_FQS if conf.is_fqs else BACKEND_PANDO
         self._client = PandoClient(conf)
         self._conc = FqsConcordanceService(self._client)
         self._texttypes = FqsTextTypesService(self._client)
@@ -147,11 +139,11 @@ class FqsBackend(SearchBackend):
                 raise UnsupportedBackendFeature(f'Subcorpus {subc_id} not found')
         if record.aligned:
             raise UnsupportedBackendFeature(
-                'Subcorpora with aligned corpora are not supported by the search backend "fqs"')
+                f'Subcorpora with aligned corpora are not supported by the search backend "{corp.backend_id}"')
         definition = pando_definition(text_types=record.text_types, within=record.within_cond, cql=record.cql)
         if definition is None and not record.is_draft:
             raise UnsupportedBackendFeature(
-                f'Subcorpus {record.id} has no stored definition so it cannot be used with the search backend "fqs"')
+                f'Subcorpus {record.id} has no stored definition so it cannot be used with the search backend "{corp.backend_id}"')
         return FqsKSubcorpus(corp, record, definition)
 
     async def _get_whole_corpus(self, corpname: str, no_cache_read: bool) -> FqsKCorpus:
@@ -163,11 +155,15 @@ class FqsBackend(SearchBackend):
                 self._client.get(corpname, '/info'), self._fetch_label(corpname))
             info = PandoCorpusInfo(info_ans)
             self._corp_info_cache[corpname] = (time.time(), info, label)
-        return FqsKCorpus(corpname, info, conf_overrides={'NAME': label} if label else None)
+        return FqsKCorpus(corpname, info, conf_overrides={'NAME': label} if label else None, backend_id=self._ident)
 
     @property
     def ident(self) -> str:
-        return BACKEND_FQS
+        return self._ident
+
+    @property
+    def backend_type(self) -> str:
+        return self._type
 
     @property
     def capabilities(self) -> BackendCapabilities:
@@ -199,8 +195,8 @@ class FqsBackend(SearchBackend):
 
     @property
     def wordlist(self) -> WordlistService:
-        return _Unsupported('wordlist')
+        return _Unsupported('wordlist', self._ident)
 
     @property
     def keywords(self) -> KeywordsService:
-        return _Unsupported('keywords')
+        return _Unsupported('keywords', self._ident)

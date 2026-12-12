@@ -337,8 +337,15 @@ class ManateeBackend(SearchBackend):
 
     _keywords = ManateeKeywordsService()
 
+    def __init__(self, ident: str = BACKEND_MANATEE):
+        self._ident = ident
+
     @property
     def ident(self) -> str:
+        return self._ident
+
+    @property
+    def backend_type(self) -> str:
         return BACKEND_MANATEE
 
     @property

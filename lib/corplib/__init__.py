@@ -31,7 +31,7 @@ import plugins
 from corplib.subcorpus import SubcorpusIdent, SubcorpusRecord
 from plugin_types.corparch.corpus import (
     DefaultManateeCorpusInfo, ManateeCorpusInfo)
-from search_backend import BACKEND_FQS, BACKEND_MANATEE, backend_id_for_corpus, get_backend
+from search_backend import BACKEND_MANATEE, backend_id_for_corpus, backend_type, get_backend
 
 from .corpus import AbstractKCorpus, KCorpus
 from .errors import (
@@ -120,15 +120,14 @@ class CorpusFactory:
                 'CorpusFactory not configured for creating subcorpora instances')
         corpname = corp_ident.corpus_name if isinstance(corp_ident, SubcorpusIdent) else corp_ident
         subc_id = corp_ident.id if isinstance(corp_ident, SubcorpusIdent) else ''
-        backend_id = backend_id_for_corpus(corpname)
-        if backend_id == BACKEND_FQS:
-            return await self._get_fqs_corpus(
-                corpname, corp_ident if isinstance(corp_ident, SubcorpusIdent) else None, no_cache_read)
-        elif backend_id != BACKEND_MANATEE:
-            return ErrorCorpus(
-                CorpusInstantiationError(f'search backend "{backend_id}" is not supported'),
-                corpname,
-            )
+        try:
+            backend_id = await backend_id_for_corpus(corpname)
+            btype = backend_type(backend_id)
+        except Exception as ex:
+            return ErrorCorpus(CorpusInstantiationError(f'Failed to resolve search backend: {ex}'), corpname)
+        if btype != BACKEND_MANATEE:
+            return await self._get_remote_corpus(
+                backend_id, corpname, corp_ident if isinstance(corp_ident, SubcorpusIdent) else None, no_cache_read)
         registry_file = await self._ensure_reg_file(corpname, corp_variant)
         cache_key = (registry_file, subc_id)
         if cache_key in self._cache and not no_cache_read:
@@ -155,17 +154,21 @@ class CorpusFactory:
             self._cache[cache_key] = kcorp
         return kcorp
 
-    async def _get_fqs_corpus(
-            self, corpname: str, subc_ident: Optional[SubcorpusIdent], no_cache_read: bool) -> AbstractKCorpus:
+    async def _get_remote_corpus(
+            self, backend_id: str, corpname: str, subc_ident: Optional[SubcorpusIdent],
+            no_cache_read: bool) -> AbstractKCorpus:
         subc_id = subc_ident.id if subc_ident else ''
-        cache_key = (f'fqs:{corpname}', subc_id)
+        cache_key = (f'{backend_id}:{corpname}', subc_id)
         if cache_key in self._cache and not no_cache_read:
             return self._cache[cache_key]
         try:
-            corp = await get_backend(BACKEND_FQS).get_corpus(corpname, no_cache_read, subcorpus=subc_ident)
+            corp = await get_backend(backend_id).get_corpus(corpname, no_cache_read, subcorpus=subc_ident)
         except Exception as ex:
-            logging.getLogger(__name__).error(f'Failed to load corpus {corpname} from the search backend: {ex}')
-            return ErrorCorpus(CorpusInstantiationError(f'Failed to load corpus {corpname}: {ex}'), corpname, subc_id)
+            logging.getLogger(__name__).error(
+                f'Failed to load corpus {corpname} from the search backend {backend_id}: {ex}')
+            return ErrorCorpus(
+                CorpusInstantiationError(f'Failed to load corpus {corpname}: {ex}'), corpname, subc_id,
+                backend_id=backend_id)
         self._cache[cache_key] = corp
         return corp
 

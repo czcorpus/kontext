@@ -34,7 +34,7 @@ import logging
 import re
 from collections import OrderedDict
 from functools import reduce
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 try:
     from markdown import markdown
@@ -288,6 +288,7 @@ class CorpusArchive(AbstractSearchableCorporaArchive):
         self._messages = {}
         self._keywords = None  # keyword (aka tags) database for corpora; None = not loaded yet
         self._colors = {}
+        self._search_backends: Optional[Dict[str, str]] = None
 
     @property
     def max_page_size(self):
@@ -605,6 +606,21 @@ class CorpusArchive(AbstractSearchableCorporaArchive):
         def identity(s): return s
         name_mod = lowercase if self._auth.ignores_corpora_names_case() else identity
         self._corplist = OrderedDict([(name_mod(item.id), item) for item in data])
+
+    async def get_search_backend(self, corp_id: str) -> Optional[str]:
+        # Note: we cannot use _raw_list() here as loading the list requires CorpusFactory
+        # which itself asks for the search backend.
+        if self._search_backends is None:
+            with open(self.file_path) as f:
+                xml = etree.parse(f)
+            name_mod = (lambda s: s.lower()) if self._auth.ignores_corpora_names_case() else (lambda s: s)
+            self._search_backends = {
+                name_mod(node.attrib['ident']): node.attrib['search_backend']
+                for node in xml.iter('corpus')
+                if 'ident' in node.attrib and node.attrib.get('search_backend')}
+        if self._auth.ignores_corpora_names_case():
+            corp_id = corp_id.lower()
+        return self._search_backends.get(corp_id)
 
     async def _raw_list(self, plugin_ctx: AbstractCorpusPluginCtx):
         """

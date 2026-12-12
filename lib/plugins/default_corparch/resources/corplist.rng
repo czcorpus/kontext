@@ -48,6 +48,13 @@ A schema describing default_corparch and ucnk_corparch compatible corpus list.
                             <text/>
                         </attribute>
                         <optional>
+                            <attribute name="search_backend">
+                                <!-- an ID of a search backend instance serving the corpus (see the search_backends
+                                     section of the main configuration); the default backend is used if omitted -->
+                                <text/>
+                            </attribute>
+                        </optional>
+                        <optional>
                             <element name="metadata">
                                 <interleave>
                                     <optional>

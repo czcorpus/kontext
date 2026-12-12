@@ -34,7 +34,7 @@ import hmac
 import json
 import logging
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
 import aiohttp
@@ -87,13 +87,13 @@ def make_jwt(secret: str, claims: Dict[str, Any]) -> str:
 
 @dataclass
 class PandoClientConf:
-    fqs_url: Optional[str] = None
-    """Base URL of an FQS server"""
+    url: Optional[str] = None
+    """Base URL of an FQS server or a pando-server"""
 
-    fqs_jwt_secret: Optional[str] = None
+    is_fqs: bool = True
+    """If False, the URL points directly to a pando-server (serving a single corpus)"""
 
-    pando_servers: Dict[str, str] = field(default_factory=dict)
-    """corpus ID => base URL of a pando-server serving (only) the corpus; takes precedence over FQS"""
+    jwt_secret: Optional[str] = None
 
     timeout_secs: float = 60
 
@@ -125,19 +125,17 @@ class PandoClient:
         """
         returns: base URL, flag whether the target is FQS
         """
-        if corpus_id in self._conf.pando_servers:
-            return self._conf.pando_servers[corpus_id].rstrip('/'), False
-        if self._conf.fqs_url:
-            return self._conf.fqs_url.rstrip('/'), True
+        if self._conf.url:
+            return self._conf.url.rstrip('/'), self._conf.is_fqs
         raise UnsupportedBackendFeature(f'No Pando server configured for corpus {corpus_id}')
 
     def _headers(self, user_id: Optional[int]) -> Dict[str, str]:
         headers = {'Content-Type': 'application/json'}
-        if self._conf.fqs_jwt_secret:
+        if self._conf.jwt_secret:
             claims = {'role': self._conf.jwt_role, 'exp': int(time.time()) + self._conf.jwt_ttl_secs}
             if user_id is not None:
                 claims['user'] = str(user_id)
-            headers['Authorization'] = f'Bearer {make_jwt(self._conf.fqs_jwt_secret, claims)}'
+            headers['Authorization'] = f'Bearer {make_jwt(self._conf.jwt_secret, claims)}'
         return headers
 
     @staticmethod

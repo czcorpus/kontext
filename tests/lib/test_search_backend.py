@@ -13,12 +13,15 @@
 
 import asyncio
 import unittest
+from unittest import mock
 
+import search_backend
 import settings
 from action.errors import UserReadableException
 from search_backend import (
-    BACKEND_FQS, BACKEND_MANATEE, IncompatibleBackendsError, UnsupportedBackendFeature, backend_for_corpus,
-    backend_id_for_corpus, get_backend, require_same_backend)
+    BACKEND_FQS, BACKEND_MANATEE, BACKEND_PANDO, IncompatibleBackendsError, UnsupportedBackendFeature,
+    backend_for_corpus, backend_id_for_corpus, backend_type, default_backend_id, get_backend,
+    manatee_backend_id, require_same_backend)
 from search_backend.abstract import (
     BackendCapabilities, CollService, ConcordanceService, DetailService, FreqService,
     KeywordsService, SubcorpusService, TextTypesService, WordlistService)
@@ -26,50 +29,95 @@ from search_backend.abstract import (
 SECT = 'search_backends'
 
 
+def run(coro):
+    return asyncio.run(coro)
+
+
 class SearchBackendResolutionTest(unittest.TestCase):
 
     def setUp(self):
-        self._orig = settings._conf.get(SECT)
+        self._orig = settings._conf.get(SECT), settings._meta.get(SECT)
         settings._conf.pop(SECT, None)
+        settings._meta.pop(SECT, None)
+        search_backend.reset()
+        self._assignments = {}
+
+        async def assignment(corpus_id):
+            return self._assignments.get(corpus_id)
+
+        self._patch = mock.patch.object(search_backend, '_corparch_assignment', assignment)
+        self._patch.start()
 
     def tearDown(self):
-        if self._orig is None:
-            settings._conf.pop(SECT, None)
-        else:
-            settings._conf[SECT] = self._orig
+        self._patch.stop()
+        for store, orig in zip((settings._conf, settings._meta), self._orig):
+            if orig is None:
+                store.pop(SECT, None)
+            else:
+                store[SECT] = orig
+        search_backend.reset()
+
+    def _set_backends(self, *items):
+        settings._conf.setdefault(SECT, {})['backends'] = tuple(None for _ in items)
+        settings._meta.setdefault(SECT, {})['backends'] = tuple(items)
 
     def test_no_config_means_manatee(self):
-        self.assertEqual(backend_id_for_corpus('syn2020'), BACKEND_MANATEE)
-        self.assertEqual(backend_for_corpus('syn2020').ident, BACKEND_MANATEE)
+        self.assertEqual(run(backend_id_for_corpus('syn2020')), BACKEND_MANATEE)
+        self.assertEqual(run(backend_for_corpus('syn2020')).ident, BACKEND_MANATEE)
+        self.assertEqual(manatee_backend_id(), BACKEND_MANATEE)
 
-    def test_exceptions_to_default(self):
-        settings.set(SECT, 'default', BACKEND_MANATEE)
-        settings.set(SECT, 'fqs_corpora', ['ud_cs', 'syn2020'])
-        self.assertEqual(backend_id_for_corpus('syn2020'), BACKEND_FQS)
-        self.assertEqual(backend_id_for_corpus('susanne'), BACKEND_MANATEE)
-
-    def test_single_item_list(self):
-        # a list with a single <item> is parsed as a scalar
-        settings.set(SECT, 'fqs_corpora', 'ud_cs')
-        self.assertEqual(backend_id_for_corpus('ud_cs'), BACKEND_FQS)
-        self.assertEqual(backend_id_for_corpus('ud_c'), BACKEND_MANATEE)
+    def test_corparch_assignment(self):
+        self._set_backends(
+            dict(id='legacy', type='manatee'),
+            dict(id='pando1', type='fqs', url='http://localhost:8787'),
+            dict(id='pando2', type='pando', url='http://localhost:8765', timeout_secs='10'))
+        self._assignments.update(ud_cs='pando1', susanne='pando2')
+        self.assertEqual(default_backend_id(), 'legacy')
+        self.assertEqual(run(backend_id_for_corpus('syn2020')), 'legacy')
+        self.assertEqual(run(backend_id_for_corpus('ud_cs')), 'pando1')
+        self.assertEqual(backend_type('pando1'), BACKEND_FQS)
+        self.assertEqual(backend_type('pando2'), BACKEND_PANDO)
+        b1, b2 = get_backend('pando1'), get_backend('pando2')
+        self.assertEqual((b1.ident, b1.backend_type), ('pando1', BACKEND_FQS))
+        self.assertEqual((b2.ident, b2.backend_type), ('pando2', BACKEND_PANDO))
+        self.assertIsNot(b1.client, b2.client)
+        self.assertEqual(b2.client._target('susanne'), ('http://localhost:8765', False))
+        self.assertEqual(get_backend('legacy').backend_type, BACKEND_MANATEE)
+        self.assertEqual(manatee_backend_id(), 'legacy')
 
     def test_per_installation(self):
-        settings.set(SECT, 'default', BACKEND_FQS)
-        settings.set(SECT, 'manatee_corpora', ['intercorp_en'])
-        self.assertEqual(backend_id_for_corpus('syn2020'), BACKEND_FQS)
-        self.assertEqual(backend_id_for_corpus('intercorp_en'), BACKEND_MANATEE)
+        self._set_backends(dict(id='pando', type='fqs', url='http://localhost:8787'))
+        settings.set(SECT, 'default', 'pando')
+        self._assignments.update(intercorp_en='manatee')
+        self.assertEqual(run(backend_id_for_corpus('syn2020')), 'pando')
+        self.assertEqual(run(backend_id_for_corpus('intercorp_en')), BACKEND_MANATEE)  # implicit instance
+
+    def test_invalid_config(self):
+        self._set_backends(dict(id='x', type='foo'))
+        with self.assertRaises(ValueError):
+            get_backend('x')
+        search_backend.reset()
+        self._set_backends(dict(id='a', type='manatee'), dict(id='b', type='manatee'))
+        with self.assertRaises(ValueError):
+            get_backend('a')
+        search_backend.reset()
+        self._set_backends(dict(id='a', type='fqs'))
+        with self.assertRaises(ValueError):  # missing URL
+            get_backend('a')
 
     def test_require_same_backend(self):
-        settings.set(SECT, 'fqs_corpora', ['a_fqs', 'b_fqs'])
-        self.assertEqual(require_same_backend('a_fqs', 'b_fqs'), BACKEND_FQS)
-        self.assertEqual(require_same_backend('x', 'y', None), BACKEND_MANATEE)
+        self._set_backends(dict(id='pando', type='fqs', url='http://localhost:8787'))
+        self._assignments.update(a_fqs='pando', b_fqs='pando')
+        self.assertEqual(run(require_same_backend('a_fqs', 'b_fqs')), 'pando')
+        self.assertEqual(run(require_same_backend('x', 'y', None)), BACKEND_MANATEE)
         with self.assertRaises(IncompatibleBackendsError):
-            require_same_backend('a_fqs', 'x')
+            run(require_same_backend('a_fqs', 'x'))
 
     def test_unknown_backend(self):
         with self.assertRaises(UnsupportedBackendFeature):
             get_backend('foo')
+        with self.assertRaises(UnsupportedBackendFeature):
+            backend_type('foo')
 
     def test_errors_are_user_readable(self):
         self.assertTrue(issubclass(UnsupportedBackendFeature, UserReadableException))
@@ -94,6 +142,7 @@ class BackendCapabilitiesTest(unittest.TestCase):
     def test_client_export(self):
         conf = get_backend(BACKEND_MANATEE).export_client_conf()
         self.assertEqual(conf['ident'], BACKEND_MANATEE)
+        self.assertEqual(conf['type'], BACKEND_MANATEE)
         self.assertIsInstance(conf['capabilities']['conc_ops'], list)
         self.assertTrue(conf['capabilities']['keywords'])
 

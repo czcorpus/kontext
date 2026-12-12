@@ -104,7 +104,7 @@ async def submit(amodel: KeywordsActionModel, req: KRequest, _: KResponse):
 
 async def create_result(amodel: KeywordsActionModel, form_args: KeywordsFormArgs):
     amodel.search_backend.require('keywords')
-    require_same_backend(amodel.args.corpname, form_args.ref_corpname)
+    await require_same_backend(amodel.args.corpname, form_args.ref_corpname)
     ans = dict(
         corpname=amodel.args.corpname, usesubcorp=amodel.args.usesubcorp, freq_files_avail=True, subtasks=[])
     calc_result = await amodel.search_backend.keywords.calculate(
@@ -209,7 +209,7 @@ async def result(amodel: KeywordsActionModel, req: KRequest, _: KResponse):
     mutates_result=True, action_log_mapper=log_mapping.wordlist, action_model=KeywordsActionModel)
 async def restore(amodel: KeywordsActionModel, req: KRequest, _: KResponse):
     amodel.search_backend.require('keywords')
-    require_same_backend(amodel.args.corpname, amodel.curr_kwform_args.ref_corpname)
+    await require_same_backend(amodel.args.corpname, amodel.curr_kwform_args.ref_corpname)
     amodel.curr_kwform_args.score_type = req.args.get('kwsort', amodel.curr_kwform_args.score_type)
     task = await amodel.search_backend.keywords.submit(amodel.corp, amodel.curr_kwform_args, KW_MAX_LIST_SIZE)
 

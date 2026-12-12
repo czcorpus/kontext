@@ -294,7 +294,7 @@ class CorpusActionModel(UserActionModel):
                     f'Invalid argument value {self.args.maincorp} for "maincorp"',
                     code=422)
             if self.args.align:
-                require_same_backend(self.args.corpname, *self.args.align)
+                await require_same_backend(self.args.corpname, *self.args.align)
 
         except ValueError as ex:
             raise UserReadableException(ex)

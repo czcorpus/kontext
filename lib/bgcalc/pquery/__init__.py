@@ -83,7 +83,7 @@ async def calc_merged_freqs(
     user_id -- user ID
     collator_locale -- a locale used for collation within the current corpus
     """
-    freq_service = backend_for_corpus(pquery.corpname).freqs
+    freq_service = (await backend_for_corpus(pquery.corpname)).freqs
     specif_args = []
     specif_futures = []
     for conc_id in pquery.conc_ids:

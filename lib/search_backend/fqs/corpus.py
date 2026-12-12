@@ -84,8 +84,11 @@ class PandoCorpusInfo:
 
 class FqsKCorpus(AbstractKCorpus):
 
-    def __init__(self, corpname: str, info: PandoCorpusInfo, conf_overrides: Optional[Dict[str, Any]] = None):
+    def __init__(
+            self, corpname: str, info: PandoCorpusInfo, conf_overrides: Optional[Dict[str, Any]] = None,
+            backend_id: str = BACKEND_FQS):
         self._corpname = corpname
+        self._backend_id = backend_id
         self._info = info
         self._loaded_at = time.time()
         self._conf = self._mk_conf(conf_overrides or {})
@@ -143,7 +146,7 @@ class FqsKCorpus(AbstractKCorpus):
 
     @property
     def backend_id(self) -> str:
-        return BACKEND_FQS
+        return self._backend_id
 
     @property
     def cache_key(self) -> str:
@@ -238,7 +241,7 @@ class FqsKSubcorpus(FqsKCorpus):
     """
 
     def __init__(self, parent: FqsKCorpus, data_record, pando_definition: Optional[str]):
-        super().__init__(parent.corpname, parent.pando_info)
+        super().__init__(parent.corpname, parent.pando_info, backend_id=parent.backend_id)
         self._conf = dict(parent._conf)
         self._data_record = data_record
         self._pando_definition = pando_definition

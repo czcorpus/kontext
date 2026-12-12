@@ -64,6 +64,7 @@ CREATE TABLE kontext_corpus (
   syntax_viewer_conf_json json DEFAULT NULL,
   part_of_ml_corpus int(11) NOT NULL DEFAULT '0',
   ml_position_filter enum('alphanum') DEFAULT NULL,
+  search_backend varchar(63) DEFAULT NULL,
   UNIQUE KEY corpora_name_uniq (name),
   KEY corpora_requestable_idx (requestable),
   CONSTRAINT corpora_parallel_corpus_id_fkey FOREIGN KEY (parallel_corpus_id) REFERENCES kontext_parallel_corpus (id),

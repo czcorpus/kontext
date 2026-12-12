@@ -119,6 +119,18 @@ class AbstractCorporaArchive(abc.ABC):
                 structure_name=tmp[0], name=tmp[1], label=full_name['label'], n=full_name['n']))
         return ans
 
+    async def get_search_backend(self, corp_id: str) -> Optional[str]:
+        """
+        Return an ID of a search backend instance (as defined in the <search_backends>
+        section of the main configuration) serving the corpus. None means the default
+        backend.
+
+        Important note: the method is called whenever KonText instantiates a corpus
+        (including worker processes) so it must be cheap and it must not depend on
+        CorpusFactory (which itself calls the method).
+        """
+        return None
+
     def mod_corplist_menu(self, plugin_ctx: 'CorpusPluginCtx', menu_item):
         """
         The method allows the plug-in to customize main menu link from "Corpora -> Available corpora".

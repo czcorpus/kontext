@@ -18,88 +18,175 @@
 
 """
 The search backend layer sits between KonText's actions and the actual
-search engines. Each corpus is served by exactly one backend:
+search engines. Each corpus is served by exactly one backend instance.
 
-* manatee - the "classic" NoSketchEngine Manatee (in-process library)
-* fqs - the Pando engine reached via the FQS HTTP server
-
-The backend of a corpus is resolved from the <search_backends> section
-of the main configuration:
+Backend instances are defined in the main configuration (how to reach
+an engine, credentials, timeouts):
 
     <search_backends>
-        <default>manatee</default>          <!-- manatee | fqs -->
-        <fqs_corpora>                       <!-- exceptions to the default -->
-            <item>syn2020</item>
-        </fqs_corpora>
-        <manatee_corpora>
-            <item>intercorp_v16_en</item>
-        </manatee_corpora>
-        <fqs_url>http://localhost:8095</fqs_url>
-        <fqs_jwt_secret>...</fqs_jwt_secret>
-        <fqs_timeout_secs>60</fqs_timeout_secs>
-        <pando_servers>                     <!-- corpora served directly by a pando-server -->
-            <item corpus="susanne">http://localhost:8765</item>
-        </pando_servers>
+        <default>legacy</default>   <!-- an instance serving corpora without explicit assignment -->
+        <backends>
+            <item id="legacy" type="manatee" />
+            <item id="pando" type="fqs" url="http://localhost:8787" jwt_secret="..." timeout_secs="60" />
+            <item id="pando-dev" type="pando" url="http://localhost:8765" />
+        </backends>
     </search_backends>
 
-With no such section, all corpora are served by Manatee. A per-installation
-setup is just a special case where only <default> is used.
+Supported types:
 
-The configuration (and not the corparch plug-in) is the source of truth
-because corpora must be instantiated also in worker processes (where no
-plug-in context is available) and because corparch itself depends on
-CorpusFactory to fetch low-level corpus info.
+* manatee - the "classic" NoSketchEngine Manatee (in-process library); at most one instance
+* fqs - the Pando engine reached via the FQS HTTP server
+* pando - a single pando-server (without FQS); mostly for development
+
+With no such section, there is an implicit instance "manatee" (of the type manatee)
+serving all the corpora.
+
+The assignment of corpora to backend instances is a corpus property stored
+by the corparch plug-in (see AbstractCorporaArchive.get_search_backend()).
+Corpora without an assignment are served by the default instance.
 """
 
-from typing import TYPE_CHECKING, Dict
+import logging
+import time
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Dict, Optional, Tuple
 
 import settings
 
 from .abstract import (
-    BACKEND_FQS, BACKEND_MANATEE, BackendCapabilities, ConcCalcStatus, ConcordanceService,
+    BACKEND_FQS, BACKEND_MANATEE, BACKEND_PANDO, BackendCapabilities, ConcCalcStatus, ConcordanceService,
     IncompatibleBackendsError, SearchBackend, UnsupportedBackendFeature)
-from .manatee import ManateeBackend
 
 if TYPE_CHECKING:
     from corplib.abstract import AbstractKCorpus
 
 SETTINGS_SECTION = 'search_backends'
 
-_backends: Dict[str, SearchBackend] = {
-    BACKEND_MANATEE: ManateeBackend(),
-}
+DEFAULT_MANATEE_ID = 'manatee'
+
+ASSIGNMENT_CACHE_TTL_SECS = 60
+
+
+@dataclass
+class BackendInstanceConf:
+    ident: str
+    type: str
+    params: Dict[str, str] = field(default_factory=dict)
+
+
+def _load_instances() -> Dict[str, BackendInstanceConf]:
+    ans: Dict[str, BackendInstanceConf] = {}
+    items = settings.get_full(SETTINGS_SECTION, 'backends')
+    if isinstance(items, list):  # list items => [(value, attributes), ...]
+        for _, attrs in items:
+            attrs = dict(attrs)
+            ident = attrs.pop('id', None)
+            btype = attrs.pop('type', None)
+            if not ident or not btype:
+                raise ValueError(f'Invalid search backend definition (missing id or type): {attrs}')
+            if btype not in (BACKEND_MANATEE, BACKEND_FQS, BACKEND_PANDO):
+                raise ValueError(f'Unknown search backend type "{btype}" (instance "{ident}")')
+            if ident in ans:
+                raise ValueError(f'Duplicate search backend instance "{ident}"')
+            ans[ident] = BackendInstanceConf(ident=ident, type=btype, params=attrs)
+    manatee_ids = [k for k, v in ans.items() if v.type == BACKEND_MANATEE]
+    if len(manatee_ids) > 1:
+        raise ValueError(f'Only one search backend of the type manatee is allowed (found: {", ".join(manatee_ids)})')
+    if not manatee_ids:
+        ans[DEFAULT_MANATEE_ID] = BackendInstanceConf(ident=DEFAULT_MANATEE_ID, type=BACKEND_MANATEE)
+    return ans
+
+
+_instances: Optional[Dict[str, BackendInstanceConf]] = None
+
+_backends: Dict[str, SearchBackend] = {}
+
+_assignments: Dict[str, Tuple[float, Optional[str]]] = {}
+
+
+def _get_instances() -> Dict[str, BackendInstanceConf]:
+    global _instances
+    if _instances is None:
+        _instances = _load_instances()
+    return _instances
+
+
+def reset():
+    """
+    Forget loaded configuration, created backends and cached corpus assignments
+    (mostly for testing).
+    """
+    global _instances
+    _instances = None
+    _backends.clear()
+    _assignments.clear()
+
+
+def manatee_backend_id() -> str:
+    for ident, conf in _get_instances().items():
+        if conf.type == BACKEND_MANATEE:
+            return ident
+    return DEFAULT_MANATEE_ID
 
 
 def default_backend_id() -> str:
-    return settings.get(SETTINGS_SECTION, 'default', BACKEND_MANATEE) or BACKEND_MANATEE
+    return settings.get(SETTINGS_SECTION, 'default', None) or manatee_backend_id()
 
 
-def backend_id_for_corpus(corpus_id: str) -> str:
+def backend_type(backend_id: str) -> str:
+    try:
+        return _get_instances()[backend_id].type
+    except KeyError:
+        raise UnsupportedBackendFeature(f'Search backend "{backend_id}" is not configured')
+
+
+async def _corparch_assignment(corpus_id: str) -> Optional[str]:
+    import plugins  # imported lazily to prevent circular imports
+    if not plugins.runtime.CORPARCH.exists:
+        return None
+    cached = _assignments.get(corpus_id)
+    if cached and time.time() - cached[0] < ASSIGNMENT_CACHE_TTL_SECS:
+        return cached[1]
+    try:
+        with plugins.runtime.CORPARCH as ca:
+            ans = await ca.get_search_backend(corpus_id)
+    except Exception as ex:
+        logging.getLogger(__name__).error(f'Failed to get search backend of corpus {corpus_id}: {ex}')
+        if cached:
+            return cached[1]
+        raise
+    _assignments[corpus_id] = (time.time(), ans)
+    return ans
+
+
+async def backend_id_for_corpus(corpus_id: str) -> str:
     """
-    Resolve an ID of a backend serving a corpus. For subcorpora, the parent
+    Resolve an ID of a backend instance serving a corpus. For subcorpora, the parent
     corpus ID is expected.
     """
-    default = default_backend_id()
-    for backend_id in (BACKEND_MANATEE, BACKEND_FQS):
-        if backend_id != default and corpus_id in settings.get_list(SETTINGS_SECTION, f'{backend_id}_corpora'):
-            return backend_id
-    return default
+    return (await _corparch_assignment(corpus_id)) or default_backend_id()
 
 
 def get_backend(backend_id: str) -> SearchBackend:
-    if backend_id == BACKEND_FQS and BACKEND_FQS not in _backends:
-        # created lazily: the backend needs a loaded configuration and it imports
-        # modules depending on this package
-        from .fqs import FqsBackend, load_client_conf
-        _backends[BACKEND_FQS] = FqsBackend(load_client_conf())
-    try:
-        return _backends[backend_id]
-    except KeyError:
-        raise UnsupportedBackendFeature(f'Search backend "{backend_id}" is not available')
+    backend = _backends.get(backend_id)
+    if backend is not None:
+        return backend
+    conf = _get_instances().get(backend_id)
+    if conf is None:
+        raise UnsupportedBackendFeature(f'Search backend "{backend_id}" is not configured')
+    if conf.type == BACKEND_MANATEE:
+        from .manatee import ManateeBackend
+        backend = ManateeBackend(conf.ident)
+    else:
+        # imported lazily: the backend imports modules depending on this package
+        from .fqs import FqsBackend, client_conf_from_params
+        backend = FqsBackend(conf.ident, client_conf_from_params(conf.ident, conf.type, conf.params))
+    _backends[backend_id] = backend
+    return backend
 
 
-def backend_for_corpus(corpus_id: str) -> SearchBackend:
-    return get_backend(backend_id_for_corpus(corpus_id))
+async def backend_for_corpus(corpus_id: str) -> SearchBackend:
+    return get_backend(await backend_id_for_corpus(corpus_id))
 
 
 def backend_of(corp: 'AbstractKCorpus') -> SearchBackend:
@@ -109,21 +196,23 @@ def backend_of(corp: 'AbstractKCorpus') -> SearchBackend:
     return get_backend(corp.backend_id)
 
 
-def require_same_backend(*corpus_ids: str) -> str:
+async def require_same_backend(*corpus_ids: str) -> str:
     """
     Make sure all the corpora are served by the same backend (e.g. aligned corpora,
     a corpus and its reference corpus in keywords,...).
     Return the ID of the common backend.
     """
-    found = {backend_id_for_corpus(c) for c in corpus_ids if c}
+    found = {await backend_id_for_corpus(c) for c in corpus_ids if c}
     if len(found) > 1:
         raise IncompatibleBackendsError(
-            f'Corpora {", ".join(corpus_ids)} are served by different search backends ({", ".join(sorted(found))})')
+            f'Corpora {", ".join(c for c in corpus_ids if c)} are served by different search backends '
+            f'({", ".join(sorted(found))})')
     return found.pop() if found else default_backend_id()
 
 
 __all__ = [
-    'BACKEND_FQS', 'BACKEND_MANATEE', 'BackendCapabilities', 'ConcCalcStatus', 'ConcordanceService',
-    'IncompatibleBackendsError', 'SearchBackend', 'UnsupportedBackendFeature', 'backend_for_corpus', 'backend_of',
-    'backend_id_for_corpus', 'default_backend_id', 'get_backend', 'require_same_backend',
+    'BACKEND_FQS', 'BACKEND_MANATEE', 'BACKEND_PANDO', 'BackendCapabilities', 'ConcCalcStatus',
+    'ConcordanceService', 'IncompatibleBackendsError', 'SearchBackend', 'UnsupportedBackendFeature',
+    'backend_for_corpus', 'backend_of', 'backend_id_for_corpus', 'backend_type', 'default_backend_id',
+    'get_backend', 'manatee_backend_id', 'require_same_backend', 'reset',
 ]

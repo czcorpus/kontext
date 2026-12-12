@@ -21,6 +21,8 @@ import logging
 import re
 from collections import OrderedDict, defaultdict
 from typing import Any, Dict, Iterable, List, Optional, Tuple
+import mysql.connector.errors
+from mysql.connector import errorcode
 from mysql.connector.aio.abstracts import MySQLCursorAbstract
 
 import plugins
@@ -104,6 +106,7 @@ class MySQLCorparch(AbstractSearchableCorporaArchive):
         # caching localized corpora info as this is widely used throughout
         # the whole application
         self._corpus_info_cache: Dict[Tuple[str, str], CorpusInfo] = {}
+        self._search_backend_col_available = True
         self._keywords = None  # keyword (aka tags) database for corpora; None = not loaded yet
         self._colors = {}
         self._tt_desc_i18n = defaultdict(lambda: {})
@@ -328,6 +331,27 @@ class MySQLCorparch(AbstractSearchableCorporaArchive):
     async def on_soft_reset(self):
         self._corpus_info_cache = {}
         logging.getLogger(__name__).warning('mysql_corparch flush corpus_info_cache (soft reset)')
+
+    async def get_search_backend(self, corp_id: str) -> Optional[str]:
+        if not corp_id or not self._search_backend_col_available:
+            return None
+        try:
+            try:
+                async with self._backend.cursor() as cursor:
+                    return await self._backend.load_corpus_search_backend(cursor, corp_id.lower())
+            except RuntimeError:
+                # no open DB connection in the current context (e.g. a worker task); the lookup
+                # must work whenever a corpus is instantiated so we use a short-lived connection
+                async with self._backend.standalone_cursor() as cursor:
+                    return await self._backend.load_corpus_search_backend(cursor, corp_id.lower())
+        except mysql.connector.errors.ProgrammingError as ex:
+            if ex.errno == errorcode.ER_BAD_FIELD_ERROR:
+                self._search_backend_col_available = False
+                logging.getLogger(__name__).warning(
+                    'Column kontext_corpus.search_backend not found - all corpora will use the default '
+                    'search backend. Please see scripts/migration/to-0.22/search_backend.sql')
+                return None
+            raise
 
     async def get_corpus_info(self, plugin_ctx: AbstractCorpusPluginCtx, corp_name: str) -> CorpusInfo:
         """

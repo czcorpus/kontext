@@ -40,8 +40,10 @@ if TYPE_CHECKING:
 # (e.g. ('aword,[lemma="dog"]', 'p0 0 1 [tag="J.*"]', 's word/i 1<0'))
 ConcQuery = Sequence[str]
 
+# search backend types (a configuration may contain multiple named instances of a type)
 BACKEND_MANATEE = 'manatee'
 BACKEND_FQS = 'fqs'
+BACKEND_PANDO = 'pando'
 
 
 class UnsupportedBackendFeature(UserReadableException):
@@ -487,6 +489,17 @@ class SearchBackend(ABC):
     @property
     @abstractmethod
     def ident(self) -> str:
+        """
+        An ID of the backend instance (as defined in the configuration)
+        """
+        pass
+
+    @property
+    @abstractmethod
+    def backend_type(self) -> str:
+        """
+        A type of the backend (see BACKEND_* constants)
+        """
         pass
 
     @property
@@ -544,4 +557,4 @@ class SearchBackend(ABC):
                 f'Function "{feature}" is not supported by the search backend "{self.ident}"')
 
     def export_client_conf(self):
-        return dict(ident=self.ident, capabilities=self.capabilities.to_client())
+        return dict(ident=self.ident, type=self.backend_type, capabilities=self.capabilities.to_client())
