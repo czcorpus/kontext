@@ -86,7 +86,7 @@ def _op_seed(q: ConcQuery, idx: int) -> int:
     return (zlib.crc32('\n'.join(q[:idx + 1]).encode('utf-8')) & 0x7fffffff) or 1
 
 
-def _program_attr(attr: str, corp: FqsKCorpus) -> str:
+def program_attr(attr: str, corp: FqsKCorpus) -> str:
     """
     Translate a KonText attribute name into a name used in Pando program commands
     (positional: word => form; structural: doc.id => doc_id)
@@ -96,21 +96,33 @@ def _program_attr(attr: str, corp: FqsKCorpus) -> str:
     return posattr_to_pando(attr, corp.pando_info.pando_posattrs)
 
 
-_CTX_ITEM = re.compile(r'^(-?\d+)([<>])(\d+)$')
+_CTX_ITEM = re.compile(r'^(-?\d+)(?:([<>])(\d+))?$')
 
 
 def _ctx_anchor(ctx_item: str) -> str:
     """
-    Manatee context position (e.g. -1<0, 3>0) => Pando anchor (match[-1], matchend[3])
+    Manatee context position (e.g. -1<0, 3>0; a bare number N means N<0)
+    => Pando anchor (match[-1], matchend[3])
     """
     srch = _CTX_ITEM.match(ctx_item)
     if not srch:
         raise UnsupportedConcOperation(f'Unsupported context specification: {ctx_item}')
-    offset, side, coll = int(srch.group(1)), srch.group(2), srch.group(3)
+    offset, side, coll = int(srch.group(1)), srch.group(2) or '<', srch.group(3) or '0'
     if coll != '0':
-        raise UnsupportedConcOperation('Sorting by a filter collocation is not supported')
+        raise UnsupportedConcOperation('Positions relative to a filter collocation are not supported')
     base = 'match' if side == '<' else 'matchend'
     return f'{base}[{offset}]' if offset else base
+
+
+def ctx_range(ctx: str) -> Tuple[str, str]:
+    """
+    Manatee context (e.g. -1<0, 0~0>0) => Pando range anchors (from, to)
+    """
+    items = ctx.split('~')
+    if len(items) > 2:
+        raise UnsupportedConcOperation(f'Unsupported context specification: {ctx}')
+    return _ctx_anchor(items[0]), _ctx_anchor(items[-1])
+
 
 
 def translate_sort(crit: str, corp: FqsKCorpus) -> str:
@@ -128,13 +140,10 @@ def translate_sort(crit: str, corp: FqsKCorpus) -> str:
         pflags += 'c'
     if 'r' in flags:
         pflags += 'r'
-    cmd = f'sort {HITS_SET} by {_program_attr(attr, corp)}' + (f' %{pflags}' if pflags else '')
+    cmd = f'sort {HITS_SET} by {program_attr(attr, corp)}' + (f' %{pflags}' if pflags else '')
     if len(items) == 2:
-        ctx = items[1].split('~')
-        if len(ctx) == 1:
-            cmd += f' on {_ctx_anchor(ctx[0])}..{_ctx_anchor(ctx[0])}'
-        else:
-            cmd += f' on {_ctx_anchor(ctx[0])}..{_ctx_anchor(ctx[1])}'
+        beg, end = ctx_range(items[1])
+        cmd += f' on {beg}..{end}'
     return cmd
 
 

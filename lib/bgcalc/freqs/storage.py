@@ -14,7 +14,7 @@
 
 import hashlib
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, is_dataclass
 from functools import wraps
 from typing import Callable, Coroutine, List, Optional, Tuple, TypedDict, Union
 import logging
@@ -100,12 +100,9 @@ def find_cached_result(args: FreqCalcArgs) -> Tuple[Optional[FreqCalcResult], st
                     Head=block_md.head, Items=[], SkippedEmpty=block_md.skipped_empty,
                     NoRelSorting=block_md.no_rel_sorting, Size=block_md.size)
                 for i in range(block_md.size):
-                    raw_line = fr.readline()
-                    if i < first_line:
-                        continue
-                    if i > last_line:
-                        break
-                    freq.Items.append(FreqItem.from_dict(json.loads(raw_line)))
+                    raw_line = fr.readline()  # (all the lines must be read to find the next block)
+                    if first_line <= i <= last_line:
+                        freq.Items.append(FreqItem.from_dict(json.loads(raw_line)))
                 data.freqs.append(freq)
         return data, cache_path
     return None, cache_path
@@ -149,7 +146,9 @@ def stored_to_fs(func: Callable[[FreqCalcArgs], Coroutine[None, None, FreqCalcRe
                         size=data_len)
                     bw.write(json.dumps(block_md.to_dict()) + '\n')
                     for item in block.Items:
-                        bw.write(json.dumps(item.to_dict()) + '\n')
+                        # (much faster than dataclasses_json's to_dict and producing the same output
+                        # for FreqItem, which is important for large distributions)
+                        bw.write(json.dumps(vars(item) if is_dataclass(item) else item) + '\n')
                 if data_len >= MAX_DATA_LEN_DIRECT_PROVIDING:
                     data.fs_stored_data = True
                     data.freqs = None

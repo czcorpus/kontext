@@ -44,7 +44,10 @@ from ..abstract import (
 from .client import PandoClient, PandoClientConf
 from .conc import SUPPORTED_OPS, FqsConcordanceService
 from .corpus import INFO_CACHE_TTL_SECS, FqsKCorpus, PandoCorpusInfo
+from .colls import SUPPORTED_MEASURES as COLL_MEASURES
+from .colls import FqsCollService
 from .detail import FqsDetailService
+from .freqs import FqsFreqService
 from .texttypes import FqsTextTypesService
 
 SETTINGS_SECTION = 'search_backends'
@@ -82,13 +85,13 @@ class FqsBackend(SearchBackend):
     _capabilities = BackendCapabilities(
         conc_ops=frozenset(SUPPORTED_OPS & ALL_CONC_OPS),
         aligned_corpora=False,
-        freqs=False,
-        collocations=False,
-        coll_measures='',
+        freqs=True,
+        collocations=True,
+        coll_measures=COLL_MEASURES,
         dispersion=False,
         wordlist=False,
         keywords=False,
-        pquery=False,
+        pquery=True,
         subcorpora=False,
         line_groups=False)
 
@@ -97,6 +100,8 @@ class FqsBackend(SearchBackend):
         self._conc = FqsConcordanceService(self._client)
         self._texttypes = FqsTextTypesService(self._client)
         self._detail = FqsDetailService(self._client)
+        self._freqs = FqsFreqService(self._client, self.get_corpus)
+        self._colls = FqsCollService(self._client, self.get_corpus)
         self._corp_info_cache: Dict[str, Tuple[float, PandoCorpusInfo, Optional[str]]] = {}
 
     @property
@@ -136,11 +141,11 @@ class FqsBackend(SearchBackend):
 
     @property
     def freqs(self) -> FreqService:
-        return _Unsupported('freqs')
+        return self._freqs
 
     @property
     def colls(self) -> CollService:
-        return _Unsupported('collocations')
+        return self._colls
 
     @property
     def detail(self) -> DetailService:

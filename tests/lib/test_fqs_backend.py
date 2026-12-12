@@ -24,7 +24,10 @@ try:
     from search_backend.fqs.conc import (
         UnsupportedConcOperation, translate_filter, translate_ops, translate_sort)
     from search_backend.fqs.corpus import FqsKCorpus, PandoCorpusInfo
+    from search_backend.fqs.colls import MEASURES, coll_window
     from search_backend.fqs.detail import FqsDetailService
+    from search_backend.fqs.freqs import translate_freq_crit
+    from search_backend.abstract import UnsupportedBackendFeature
     from search_backend.fqs.kwic import KwicViewLines
     from search_backend.fqs.texttypes import FqsTextTypesService
     IMPORT_ERROR = None
@@ -180,6 +183,33 @@ class FqsBackendTest(unittest.TestCase):
         ans = asyncio.run(svc.matching_structattr(self.corp, 'doc', 'year', '20"01', 'id'))
         self.assertEqual(ans, (['a', 'b'], 3, 3))
         self.assertEqual(client.calls[-1], 'A = <doc year="20\\"01">[]; count A by doc_id')
+
+    def test_freq_crit(self):
+        fields = translate_freq_crit('word/i 0~0>0', self.corp)
+        self.assertEqual([(f.expr, f.is_range, f.is_struct) for f in fields], [('form %c on match..matchend', True, False)])
+        fields = translate_freq_crit('lemma/ie -1<0 tag 1>0~3>0 doc.year 0', self.corp)
+        self.assertEqual(
+            [(f.attr, f.expr, f.is_range, f.is_struct) for f in fields],
+            [('lemma', 'lemma %c on match[-1]..match[-1]', False, False),
+             ('tag', 'tag on matchend[1]..matchend[3]', True, False),
+             ('doc.year', 'doc_year', False, True)])
+        self.assertEqual(translate_freq_crit('word 1', self.corp)[0].expr, 'form on match[1]..match[1]')
+        with self.assertRaises(UnsupportedBackendFeature):
+            translate_freq_crit('doc.year 1>0', self.corp)
+        with self.assertRaises(UnsupportedBackendFeature):
+            translate_freq_crit('doc 0', self.corp)  # structure numbers
+
+    def test_colls(self):
+        self.assertEqual(coll_window(-5, 5), (5, 5))
+        self.assertEqual(coll_window(1, 3), (0, 3))
+        self.assertEqual(coll_window(-2, -1), (2, 0))
+        for args in ((2, 5), (-5, -2), (3, 1)):
+            with self.assertRaises(UnsupportedBackendFeature):
+                coll_window(*args)
+        # values verified against Manatee (susanne, [lemma="jury"], 'Fulton': f_AB=3, f_A=14, f_B=31)
+        expected = {'t': 1.73, 'm': 10.022, '3': 13.192, 'l': 36.679, 'd': 11.093}
+        for code, value in expected.items():
+            self.assertAlmostEqual(MEASURES[code](3, 14, 31, 150426), value, places=3)
 
     def test_fqs_query_adapter(self):
         body = PandoClient._fqs_query_body(
