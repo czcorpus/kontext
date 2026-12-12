@@ -23,7 +23,9 @@ try:
     from search_backend.fqs.client import PandoClient, PandoQueryError, make_jwt
     from search_backend.fqs.conc import (
         UnsupportedConcOperation, translate_filter, translate_ops, translate_sort)
-    from search_backend.fqs.corpus import FqsKCorpus, PandoCorpusInfo
+    from search_backend.fqs.corpus import FqsKCorpus, FqsKSubcorpus, PandoCorpusInfo
+    from search_backend.fqs.subcorpus import pando_definition
+    from corplib.subcorpus import SubcorpusRecord
     from search_backend.fqs.colls import MEASURES, coll_window
     from search_backend.fqs.detail import FqsDetailService
     from search_backend.fqs.freqs import translate_freq_crit
@@ -228,6 +230,52 @@ class FqsBackendTest(unittest.TestCase):
         self.assertEqual(json.loads(base64.urlsafe_b64decode(pad(payload))), {'role': 'user', 'exp': 1})
         expected = hmac.new(b's3cret', f'{header}.{payload}'.encode(), hashlib.sha256).digest()
         self.assertEqual(base64.urlsafe_b64decode(pad(sig)), expected)
+
+
+    def test_subcorpus_definition(self):
+        self.assertIsNone(pando_definition())
+        self.assertIsNone(pando_definition(text_types={'doc.genre': []}))
+        self.assertEqual(
+            pando_definition(text_types={'doc.genre': ['fiction', 'a "b" (1.2)'], '!doc.year': ['1990']}),
+            r'r:<doc> :: r.doc_genre = "fiction|a \"b\" \(1\.2\)" & r.doc_year != "1990"')
+        self.assertEqual(
+            pando_definition(text_types={'doc.genre': ['fiction'], 'text.year': {'regexp': '19[0-9]+'}}),
+            '(r:<doc> :: r.doc_genre = "fiction") & (r:<text> :: r.text_year = "19[0-9]+")')
+        within = [
+            {'negated': False, 'structure_name': 'doc', 'attribute_cql': 'genre="fiction"'},
+            {'negated': False, 'structure_name': 's', 'attribute_cql': 'type="x"'},
+            {'negated': True, 'structure_name': 'p', 'attribute_cql': 'id="3"'},
+        ]
+        self.assertEqual(
+            pando_definition(within=within),
+            '((MANATEE [] within <doc genre="fiction" />) & (MANATEE [] within <s type="x" />))'
+            ' - (MANATEE [] within <p id="3" />)')
+        self.assertEqual(
+            pando_definition(within=within[2:]), '(MANATEE []) - (MANATEE [] within <p id="3" />)')
+        self.assertEqual(pando_definition(within=within[:1]), 'MANATEE [] within <doc genre="fiction" />')
+        self.assertEqual(pando_definition(cql=' within <doc id="1" /> '), 'MANATEE [] within <doc id="1" />')
+
+    def test_subcorpus(self):
+        record = SubcorpusRecord(
+            id='abc', corpus_name='foo', name='my subc', user_id=1, author_id=1, author_fullname='A B', size=120,
+            is_draft=False, created=None, public_description='', public_description_raw='', version=3,
+            text_types={'doc.year': ['1990']})
+        subc = FqsKSubcorpus(self.corp, record, pando_definition(text_types=record.text_types))
+        self.assertEqual(subc.size, 120)
+        self.assertEqual(subc.search_size, 120)
+        self.assertEqual(subc.subcorpus_id, 'abc')
+        self.assertEqual(subc.portable_ident, record)
+        self.assertNotEqual(subc.cache_key, self.corp.cache_key)
+        self.assertEqual(subc.get_conf('ATTRLIST'), 'word,lemma,tag')
+        recipe = translate_ops(['aword,[lemma="x"]'], subc)
+        self.assertFalse(recipe.is_plain_query)  # FQS's /query does not accept subcorpus definitions
+        self.assertEqual(
+            recipe.request_base()['subcorpus'],
+            {'definition': 'r:<doc> :: r.doc_year = "1990"', 'mode': 'use', 'name': 'abc'})
+        self.assertNotIn('subcorpus', translate_ops(['aword,[lemma="x"]'], self.corp).request_base())
+        draft = FqsKSubcorpus(self.corp, record, None)
+        self.assertIsNone(draft.pando_subcorpus)
+        self.assertEqual(draft.size, 1000)
 
 
 if __name__ == '__main__':

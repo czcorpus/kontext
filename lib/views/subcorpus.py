@@ -33,7 +33,8 @@ from action.response import KResponse
 from bgcalc.task import AsyncTaskStatus
 from corplib.abstract import SubcorpusIdent
 from corplib.errors import CorpusInstantiationError
-from corplib.subcorpus import KSubcorpus, SubcorpusRecord
+from corplib.fallback import ErrorCorpus
+from corplib.subcorpus import SubcorpusRecord
 from main_menu.model import MainMenu
 from plugin_types.subc_storage import (
     AbstractSubcArchive, SubcListFilterArgs, SubcListFilterClientArgs)
@@ -109,7 +110,7 @@ async def new(amodel: CorpusActionModel, req: KRequest, resp: KResponse):
                selected_text_types={}, within_cond=None)
     await amodel.attach_aligned_query_params(out)
     corpus_info = await amodel.get_corpus_info(amodel.args.corpname)
-    if isinstance(amodel.corp, KSubcorpus):
+    if amodel.corp.subcorpus_id and not isinstance(amodel.corp, ErrorCorpus):
         if not amodel.corp.is_draft:
             raise UserReadableException('Cannot edit finished subcorpus', 400)
         with plugins.runtime.SUBC_STORAGE as sr:

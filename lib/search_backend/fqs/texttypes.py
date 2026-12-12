@@ -63,9 +63,10 @@ class FqsStructNormsCalc(StructNormsCalculator):
             ans = await show_values(self._client, self._corp.corpname, pattr, MAX_VALUES)
             return {v['value']: int(v['count']) for v in ans.get('values', [])}
         elif self._subcnorm == 'tokens':
-            ans = await self._client.post(
-                self._corp.corpname, '/run',
-                {'cql': f'A = []; count A by {pattr}', 'limit': MAX_VALUES, 'group_limit': MAX_VALUES})
+            body = {'cql': f'A = []; count A by {pattr}', 'limit': MAX_VALUES, 'group_limit': MAX_VALUES}
+            if self._corp.pando_subcorpus:
+                body['subcorpus'] = self._corp.pando_subcorpus
+            ans = await self._client.post(self._corp.corpname, '/run', body)
             return {row['key']: int(row['count']) for row in ans.get('rows', [])}
         return {}  # other norms (numeric attributes, e.g. 'wordcount') are not supported (yet)
 

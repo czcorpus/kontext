@@ -64,9 +64,17 @@ class PandoRecipe:
     commands: List[str] = field(default_factory=list)
     """program commands applied to the hit set (filter, sort, sample, shuffle)"""
 
+    subcorpus: Optional[Dict[str, Any]] = None
+    """Pando's per-request subcorpus definition (see FqsKSubcorpus)"""
+
     @property
     def is_plain_query(self) -> bool:
-        return len(self.commands) == 0
+        """
+        True if the concordance can be obtained via the /query API (which provides
+        asynchronous totals). FQS's /query accepts only subcorpora stored in FQS
+        so for a subcorpus, /run is always used.
+        """
+        return len(self.commands) == 0 and self.subcorpus is None
 
     def program(self, *tail: str) -> str:
         return '; '.join([f'{HITS_SET} = {self.query}'] + self.commands + list(tail))
@@ -75,6 +83,8 @@ class PandoRecipe:
         ans = {'dialect': DIALECT}
         if self.default_attr:
             ans['default_attr'] = self.default_attr
+        if self.subcorpus:
+            ans['subcorpus'] = self.subcorpus
         return ans
 
 
@@ -204,6 +214,7 @@ def translate_ops(q: ConcQuery, corp: FqsKCorpus) -> PandoRecipe:
             recipe.commands.append(f'shuffle {HITS_SET} seed {_op_seed(q, i)}')
         else:
             raise UnsupportedConcOperation(f'Concordance operation "{code}" is not supported by the search backend')
+    recipe.subcorpus = corp.pando_subcorpus
     return recipe
 
 

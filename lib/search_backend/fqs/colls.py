@@ -42,7 +42,7 @@ from .corpus import FqsKCorpus
 
 MAX_COLLOCATES = 10_000_000
 
-GetCorpusFn = Callable[[str], Awaitable[FqsKCorpus]]
+GetCorpusFn = Callable[..., Awaitable[FqsKCorpus]]
 
 STAT_DESC = {
     't': 'T-score',
@@ -122,7 +122,9 @@ class FqsCollService(CollService):
             corp.corpname, '/run', dict(recipe.request_base(), cql=program, limit=MAX_COLLOCATES),
             user_id=args.user_id)
         f_b = float(ans.get('matches', 0))  # number of hits
-        n = float(corp.size)
+        # Within a subcorpus, f_a is the collocate's frequency in the subcorpus but (just like
+        # in Manatee) the size of the whole corpus is used as N
+        n = float(corp.pando_info.size)
         sort_fn = MEASURES[args.csortfn]
         qfilter = '%s{} {} 1 [{}="%s"]'.format(args.cfromw, args.ctow, args.cattr)
         rows = []
@@ -144,8 +146,6 @@ class FqsCollService(CollService):
         return dict(Head=head, Items=items)
 
     async def calculate(self, args: CollCalcArgs) -> CalculateCollsResult:
-        if args.subcorpus_id:
-            raise UnsupportedBackendFeature('Subcorpora are not supported by the search backend "fqs" yet')
         if args.cutoff:
             raise UnsupportedBackendFeature('Concordance size limit (cutoff) is not supported by the search backend')
         collstart = (args.collpage - 1) * args.citemsperpage
@@ -157,7 +157,7 @@ class FqsCollService(CollService):
             cattr=args.cattr, csortfn=args.csortfn, cbgrfns=args.cbgrfns, cfromw=args.cfromw, ctow=args.ctow,
             cminbgr=args.cminbgr, cminfreq=args.cminfreq)
         if collocs is None:
-            corp = await self._get_corpus(args.corpname)
+            corp = await self._get_corpus(args.corpname, subcorpus=args.subcorpus_id)
             collocs = await self._collocs(args, corp)
             if len(collocs['Items']) > 0:
                 try:

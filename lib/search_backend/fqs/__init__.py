@@ -43,11 +43,12 @@ from ..abstract import (
     KeywordsService, SearchBackend, SubcorpusService, TextTypesService, UnsupportedBackendFeature, WordlistService)
 from .client import PandoClient, PandoClientConf
 from .conc import SUPPORTED_OPS, FqsConcordanceService
-from .corpus import INFO_CACHE_TTL_SECS, FqsKCorpus, PandoCorpusInfo
+from .corpus import INFO_CACHE_TTL_SECS, FqsKCorpus, FqsKSubcorpus, PandoCorpusInfo
 from .colls import SUPPORTED_MEASURES as COLL_MEASURES
 from .colls import FqsCollService
 from .detail import FqsDetailService
 from .freqs import FqsFreqService
+from .subcorpus import FqsSubcorpusService, pando_definition
 from .texttypes import FqsTextTypesService
 
 SETTINGS_SECTION = 'search_backends'
@@ -92,7 +93,7 @@ class FqsBackend(SearchBackend):
         wordlist=False,
         keywords=False,
         pquery=True,
-        subcorpora=False,
+        subcorpora=True,
         line_groups=False)
 
     def __init__(self, conf: PandoClientConf):
@@ -102,6 +103,7 @@ class FqsBackend(SearchBackend):
         self._detail = FqsDetailService(self._client)
         self._freqs = FqsFreqService(self._client, self.get_corpus)
         self._colls = FqsCollService(self._client, self.get_corpus)
+        self._subcorpora = FqsSubcorpusService(self._client)
         self._corp_info_cache: Dict[str, Tuple[float, PandoCorpusInfo, Optional[str]]] = {}
 
     @property
@@ -116,7 +118,43 @@ class FqsBackend(SearchBackend):
             logging.getLogger(__name__).warning(f'Failed to get FQS catalogue entry of {corpname}: {ex}')
             return None
 
-    async def get_corpus(self, corpname: str, no_cache_read: bool = False) -> FqsKCorpus:
+    async def get_corpus(
+            self, corpname: str, no_cache_read: bool = False, subcorpus=None) -> FqsKCorpus:
+        """
+        Get a corpus (or a subcorpus) served by Pando.
+
+        Args:
+            corpname: a corpus ID
+            no_cache_read: if True, corpus info is fetched from Pando even if cached
+            subcorpus: an optional subcorpus - either an ID, a SubcorpusIdent or a SubcorpusRecord
+        """
+        corp = await self._get_whole_corpus(corpname, no_cache_read)
+        if not subcorpus:
+            return corp
+        return await self._get_subcorpus(corp, subcorpus)
+
+    @staticmethod
+    async def _get_subcorpus(corp: FqsKCorpus, subcorpus) -> FqsKSubcorpus:
+        import plugins
+        from corplib.subcorpus import SubcorpusRecord
+
+        record = subcorpus
+        if not isinstance(record, SubcorpusRecord):
+            subc_id = subcorpus if isinstance(subcorpus, str) else subcorpus.id
+            with plugins.runtime.SUBC_STORAGE as sr:
+                record = await sr.get_info(subc_id)
+            if record is None:
+                raise UnsupportedBackendFeature(f'Subcorpus {subc_id} not found')
+        if record.aligned:
+            raise UnsupportedBackendFeature(
+                'Subcorpora with aligned corpora are not supported by the search backend "fqs"')
+        definition = pando_definition(text_types=record.text_types, within=record.within_cond, cql=record.cql)
+        if definition is None and not record.is_draft:
+            raise UnsupportedBackendFeature(
+                f'Subcorpus {record.id} has no stored definition so it cannot be used with the search backend "fqs"')
+        return FqsKSubcorpus(corp, record, definition)
+
+    async def _get_whole_corpus(self, corpname: str, no_cache_read: bool) -> FqsKCorpus:
         cached = self._corp_info_cache.get(corpname)
         if cached and not no_cache_read and time.time() - cached[0] < INFO_CACHE_TTL_SECS:
             _, info, label = cached
@@ -157,7 +195,7 @@ class FqsBackend(SearchBackend):
 
     @property
     def subcorpora(self) -> SubcorpusService:
-        return _Unsupported('subcorpora')
+        return self._subcorpora
 
     @property
     def wordlist(self) -> WordlistService:

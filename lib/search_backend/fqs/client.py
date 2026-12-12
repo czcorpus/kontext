@@ -150,7 +150,7 @@ class PandoClient:
             raise PandoQueryError(str(msg), status, payload)
         raise PandoError(f'Pando error ({status}): {msg}', status, payload)
 
-    async def _process(self, resp: aiohttp.ClientResponse) -> Dict[str, Any]:
+    async def _process(self, resp: aiohttp.ClientResponse, full_answer: bool = False) -> Dict[str, Any]:
         text = await resp.text()
         try:
             payload = json.loads(text)
@@ -165,7 +165,7 @@ class PandoClient:
         result = payload.get('result', payload)
         if isinstance(result, dict) and result.get('error'):
             self._raise_error(400, result, text)
-        return result
+        return payload if full_answer else result
 
     @staticmethod
     def _fqs_query_body(body: Dict[str, Any]) -> Dict[str, Any]:
@@ -194,9 +194,16 @@ class PandoClient:
         return done.get('result', {})
 
     async def post(
-            self, corpus_id: str, path: str, body: Dict[str, Any], user_id: Optional[int] = None) -> Dict[str, Any]:
+            self, corpus_id: str, path: str, body: Dict[str, Any], user_id: Optional[int] = None,
+            full_answer: bool = False) -> Dict[str, Any]:
+        """
+        Send a request to Pando (via FQS or directly to a pando-server). Normally,
+        the "result" part of the answer is returned. With full_answer=True, the whole
+        answer (incl. e.g. the "subcorpus" info) is returned (not available for FQS's /query).
+        """
         base, is_fqs = self._target(corpus_id)
         fqs_query = is_fqs and path == '/query'
+        full_answer = full_answer and not fqs_query
         if is_fqs:
             body = dict(body, corpus=corpus_id)
             if fqs_query:
@@ -204,7 +211,7 @@ class PandoClient:
         t0 = time.time()
         async with self._http_session().post(
                 f'{base}{path}', data=json.dumps(body), headers=self._headers(user_id)) as resp:
-            ans = await self._process(resp)
+            ans = await self._process(resp, full_answer)
         if fqs_query:
             ans = self._unwrap_fqs_query(ans)
         logging.getLogger(__name__).debug(

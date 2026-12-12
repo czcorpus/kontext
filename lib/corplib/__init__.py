@@ -122,7 +122,8 @@ class CorpusFactory:
         subc_id = corp_ident.id if isinstance(corp_ident, SubcorpusIdent) else ''
         backend_id = backend_id_for_corpus(corpname)
         if backend_id == BACKEND_FQS:
-            return await self._get_fqs_corpus(corpname, subc_id, no_cache_read)
+            return await self._get_fqs_corpus(
+                corpname, corp_ident if isinstance(corp_ident, SubcorpusIdent) else None, no_cache_read)
         elif backend_id != BACKEND_MANATEE:
             return ErrorCorpus(
                 CorpusInstantiationError(f'search backend "{backend_id}" is not supported'),
@@ -154,19 +155,17 @@ class CorpusFactory:
             self._cache[cache_key] = kcorp
         return kcorp
 
-    async def _get_fqs_corpus(self, corpname: str, subc_id: str, no_cache_read: bool) -> AbstractKCorpus:
-        if subc_id:
-            return ErrorCorpus(
-                CorpusInstantiationError('subcorpora are not supported by the search backend "fqs" yet'),
-                corpname, subc_id)
-        cache_key = (f'fqs:{corpname}', '')
+    async def _get_fqs_corpus(
+            self, corpname: str, subc_ident: Optional[SubcorpusIdent], no_cache_read: bool) -> AbstractKCorpus:
+        subc_id = subc_ident.id if subc_ident else ''
+        cache_key = (f'fqs:{corpname}', subc_id)
         if cache_key in self._cache and not no_cache_read:
             return self._cache[cache_key]
         try:
-            corp = await get_backend(BACKEND_FQS).get_corpus(corpname, no_cache_read)
+            corp = await get_backend(BACKEND_FQS).get_corpus(corpname, no_cache_read, subcorpus=subc_ident)
         except Exception as ex:
             logging.getLogger(__name__).error(f'Failed to load corpus {corpname} from the search backend: {ex}')
-            return ErrorCorpus(CorpusInstantiationError(f'Failed to load corpus {corpname}: {ex}'), corpname)
+            return ErrorCorpus(CorpusInstantiationError(f'Failed to load corpus {corpname}: {ex}'), corpname, subc_id)
         self._cache[cache_key] = corp
         return corp
 

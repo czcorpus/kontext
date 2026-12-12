@@ -45,7 +45,7 @@ from .texttypes import FqsStructNormsCalc, show_values
 
 MAX_ZERO_FREQ_VALUES = 100_000
 
-GetCorpusFn = Callable[[str], Awaitable[FqsKCorpus]]
+GetCorpusFn = Callable[..., Awaitable[FqsKCorpus]]
 
 
 @dataclass
@@ -175,11 +175,9 @@ class FqsFreqService(FreqService):
         return data, conc_size
 
     async def _calculate_all(self, args: FreqCalcArgs) -> FreqCalcResult:
-        if args.subcname:
-            raise UnsupportedBackendFeature('Subcorpora are not supported by the search backend "fqs" yet')
         if args.cutoff:
             raise UnsupportedBackendFeature('Concordance size limit (cutoff) is not supported by the search backend')
-        corp = await self._get_corpus(args.corpname)
+        corp = await self._get_corpus(args.corpname, subcorpus=args.subcname)
         recipe = translate_ops(args.q, corp)
         freqs = []
         conc_size = 0
@@ -210,11 +208,9 @@ class FqsFreqService(FreqService):
         """
         An equivalent of bgcalc.freqs.Freq2DCalculation
         """
-        if args.subcorpus_id:
-            raise UnsupportedBackendFeature('Subcorpora are not supported by the search backend "fqs" yet')
         if args.cutoff:
             raise UnsupportedBackendFeature('Concordance size limit (cutoff) is not supported by the search backend')
-        corp = await self._get_corpus(args.corpname)
+        corp = await self._get_corpus(args.corpname, subcorpus=args.subcorpus_id)
         recipe = translate_ops(args.q, corp)
         fields = translate_freq_crit(args.fcrit, corp)
         if len(fields) > 2:

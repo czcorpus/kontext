@@ -201,6 +201,17 @@ class FqsKCorpus(AbstractKCorpus):
         return None
 
     @property
+    def is_draft(self) -> bool:
+        return False
+
+    @property
+    def pando_subcorpus(self) -> Optional[Dict[str, Any]]:
+        """
+        The "subcorpus" field of Pando requests (None for a whole corpus)
+        """
+        return None
+
+    @property
     def corp_mtime(self):
         async def awaitable():
             return self._loaded_at
@@ -214,3 +225,83 @@ class FqsKCorpus(AbstractKCorpus):
 
     def get_structs(self) -> List[str]:
         return list(self._info.structs)
+
+
+class FqsKSubcorpus(FqsKCorpus):
+    """
+    A subcorpus of a corpus served by Pando. The subcorpus is defined by
+    a SubcorpusRecord (from the 'subc_storage' plug-in) translated into
+    a Pando subcorpus definition which is sent with each request.
+
+    A draft subcorpus (or a subcorpus record without a definition) behaves
+    like the whole corpus (just like Manatee's KSubcorpus does for drafts).
+    """
+
+    def __init__(self, parent: FqsKCorpus, data_record, pando_definition: Optional[str]):
+        super().__init__(parent.corpname, parent.pando_info)
+        self._conf = dict(parent._conf)
+        self._data_record = data_record
+        self._pando_definition = pando_definition
+
+    def __str__(self):
+        return f'FqsKSubcorpus(corpname={self.corpname}, subcorpus_id={self.subcorpus_id})'
+
+    @property
+    def pando_definition(self) -> Optional[str]:
+        return self._pando_definition
+
+    @property
+    def pando_subcorpus(self) -> Optional[Dict[str, Any]]:
+        if not self._pando_definition:
+            return None
+        return {'definition': self._pando_definition, 'mode': 'use', 'name': self.subcorpus_id}
+
+    @property
+    def portable_ident(self):
+        return self._data_record
+
+    @property
+    def cache_key(self) -> str:
+        return f'fqs:{self._corpname.lower()}/{self._data_record.id}'
+
+    @property
+    def subcorpus_id(self) -> Optional[str]:
+        return self._data_record.id
+
+    @property
+    def subcorpus_name(self) -> Optional[str]:
+        return getattr(self._data_record, 'name', None)
+
+    @property
+    def is_draft(self) -> bool:
+        return bool(getattr(self._data_record, 'is_draft', False))
+
+    @property
+    def created(self):
+        return getattr(self._data_record, 'created', None)
+
+    @property
+    def author(self):
+        return getattr(self._data_record, 'author_fullname', None)
+
+    @property
+    def author_id(self):
+        return getattr(self._data_record, 'author_id', None)
+
+    @property
+    def description(self):
+        return getattr(self._data_record, 'public_description', None)
+
+    @property
+    def source_description(self):
+        return self.description
+
+    @property
+    def size(self) -> int:
+        if self._pando_definition and getattr(self._data_record, 'size', None):
+            return int(self._data_record.size)
+        return super().size
+
+    @property
+    def search_size(self) -> int:
+        return self.size
