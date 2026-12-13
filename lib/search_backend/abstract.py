@@ -269,7 +269,7 @@ class FreqService(ABC):
         pass
 
     @abstractmethod
-    def dispersion(self, conc: 'AbstractConcordance', resolution: int) -> List['FreqDispersionBin']:
+    async def dispersion(self, conc: 'AbstractConcordance', resolution: int) -> List['FreqDispersionBin']:
         """
         Calculate distribution of concordance hits within the corpus
         (the corpus is split into 'resolution' bins of the same size)

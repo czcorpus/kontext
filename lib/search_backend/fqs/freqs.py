@@ -244,5 +244,5 @@ class FqsFreqService(FreqService):
         result = filter_ct_dist(mans, args.ctminfreq_type, args.ctminfreq, args.max_result_size)
         return dict(data=result, size=len(result))
 
-    def dispersion(self, conc, resolution):
+    async def dispersion(self, conc, resolution):
         raise UnsupportedBackendFeature('Dispersion is not supported by the search backend yet')

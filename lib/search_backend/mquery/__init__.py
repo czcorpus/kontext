@@ -84,7 +84,7 @@ class MQueryBackend(SearchBackend):
         freqs=True,
         collocations=True,
         coll_measures=COLL_MEASURES,
-        dispersion=False,
+        dispersion=True,
         wordlist=False,
         keywords=False,
         pquery=True,

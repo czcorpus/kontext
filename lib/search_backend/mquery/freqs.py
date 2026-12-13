@@ -34,7 +34,7 @@ from bgcalc.errors import CalcArgsAssertionError
 from bgcalc.freqs import filter_ct_dist, format_freqs_page
 from bgcalc.freqs.storage import find_cached_result, stored_to_fs
 from bgcalc.freqs.types import FreqCalcArgs, FreqCalcResult
-from conclib.freq import FreqData, FreqItem
+from conclib.freq import FreqData, FreqItem, dispersion_bins
 
 from ..abstract import FreqService, UnsupportedBackendFeature
 from .client import MQueryClient
@@ -209,5 +209,12 @@ class MQueryFreqService(FreqService):
         result = filter_ct_dist(mans, args.ctminfreq_type, args.ctminfreq, args.max_result_size)
         return dict(data=result, size=len(result))
 
-    def dispersion(self, conc, resolution):
-        raise UnsupportedBackendFeature('Dispersion is not supported by the search backend yet')
+    async def dispersion(self, conc, resolution):
+        """
+        MQuery provides Manatee's Concordance::distribution data, so the same
+        (Manatee-compatible) computation of bins is used as with Manatee.
+        """
+        ans = await self._client.post(
+            '/conc-distribution', conc.corp.corpname,
+            dict(MQueryConcordanceService.request_base(conc.corp, conc.ops), resolution=resolution))
+        return dispersion_bins([int(x) for x in ans.get('begs') or [0] * resolution], int(ans.get('concSize', 0)))

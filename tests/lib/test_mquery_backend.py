@@ -28,7 +28,9 @@ from action.argmapping.subcorpus import (
 from action.errors import UserReadableException
 from search_backend.mquery.conc import MQueryConcordanceService
 from search_backend.mquery.corpus import MQueryCorpusInfo, MQueryKCorpus, MQueryKSubcorpus
+from conclib.freq import dispersion_bins
 from search_backend.mquery.detail import MQueryDetailService
+from search_backend.mquery.freqs import MQueryFreqService
 from search_backend.mquery.subcorpus import creation_request
 
 INFO = {
@@ -232,6 +234,24 @@ class MQueryDetailTest(unittest.TestCase):
         body = client.requests[0][2]
         self.assertEqual(body['ops'], [{'op': 'query', 'q': '<doc file="A\\"1">[]'}])
         self.assertEqual(body['levels'], [{'attr': 'doc.n', 'ctx': '0'}])
+
+
+class MQueryDispersionTest(unittest.TestCase):
+
+    def test_dispersion_bins(self):
+        # Manatee's Concordance::distribution "beginnings" of [lemma="jury"] in susanne (10 bins, 31 lines)
+        bins = dispersion_bins([1, 24, 25, 0, 27, 0, 0, 0, 0, 28], 31)
+        self.assertEqual([b.freq for b in bins], [23, 1, 2, 0, 1, 0, 0, 0, 0, 3])
+        self.assertEqual((bins[0].start, bins[0].position, bins[0].end), (0, 5, 10))
+
+    def test_dispersion_request(self):
+        corp = MQueryKCorpus('susanne', MQueryCorpusInfo(INFO, REGISTRY), backend_id='mq')
+        client = _FakeClient({'begs': [1, 24, 25, 0, 27, 0, 0, 0, 0, 28], 'freqs': [], 'concSize': 31})
+        conc = SimpleNamespace(corp=corp, ops=[{'op': 'query', 'q': '[lemma="jury"]'}])
+        bins = asyncio.run(MQueryFreqService(client, None).dispersion(conc, 10))
+        self.assertEqual(client.requests, [('/conc-distribution', 'susanne', {
+            'ops': [{'op': 'query', 'q': '[lemma="jury"]'}], 'resolution': 10})])
+        self.assertEqual(sum(b.freq for b in bins), 30)
 
 
 if __name__ == '__main__':

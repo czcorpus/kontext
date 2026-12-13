@@ -115,32 +115,10 @@ class ManateeFreqService(FreqService):
         from bgcalc.freqs import calculate_freq2d
         return await calculate_freq2d(args)
 
-    def dispersion(self, conc, resolution):
-        from conclib.freq import FreqDispersionBin
+    async def dispersion(self, conc, resolution):
+        from conclib.freq import dispersion_bins
         conc_begs, _ = conc.xdistribution([0] * resolution, 101)
-        abs_freq = []
-        last_valid_item = None
-        for beg in reversed(conc_begs):
-            # if beg is 0, it means there are no concordances in the bin
-            if beg > 0:
-                if last_valid_item is None:
-                    abs_freq.append(int(conc.size()) - beg)
-                else:
-                    # `last_valid_item - beg` is number of concordances
-                    # between beginnig of last non empty bin and the beginning of current bin
-                    # (for cycle is going backwards)
-                    abs_freq.append(last_valid_item - beg)
-                last_valid_item = beg
-            else:
-                abs_freq.append(0)
-        return [
-            FreqDispersionBin(
-                100 * i / len(conc_begs),
-                100 * (i + 0.5) / len(conc_begs),
-                100 * (i + 1) / len(conc_begs),
-                freq,
-            ) for i, freq in enumerate(reversed(abs_freq))
-        ]
+        return dispersion_bins(list(conc_begs), conc.size())
 
 
 class ManateeCollService(CollService):
