@@ -148,6 +148,7 @@ class MQueryConcordance(AbstractConcordance):
         self._ops = ops
         self._size = size
         self._user_id = user_id
+        self._arf: Optional[float] = None
 
     @property
     def orig_corp(self) -> MQueryKCorpus:
@@ -179,10 +180,10 @@ class MQueryConcordance(AbstractConcordance):
         return True
 
     def set_arf(self, arf: Optional[float]):
-        pass
+        self._arf = arf
 
     def compute_ARF(self) -> float:
-        return 0.0
+        return self._arf if self._arf is not None else 0.0
 
     def get_conc_file(self) -> Optional[str]:
         return None
@@ -213,8 +214,16 @@ class MQueryConcordanceService(ConcordanceService):
             dict(self.request_base(corp, ops), format='kwiclines', maxRows=1, attrs=corp.get_conf('DEFAULTATTR') or 'word'))
         return int(ans.get('concSize', 0))
 
+    async def fetch_size_and_arf(self, corp: MQueryKCorpus, ops: List[Dict[str, Any]]) -> Tuple[int, float]:
+        """
+        Concordance size and its average reduced frequency (ARF)
+        """
+        ans = await self._client.post('/term-frequency', corp.corpname, self.request_base(corp, ops))
+        return int(ans.get('total', 0)), float(ans.get('arf') or 0)
+
     async def fetch_arf(self, conc: MQueryConcordance) -> Optional[float]:
-        return None  # not provided by MQuery (yet)
+        _, arf = await self.fetch_size_and_arf(conc.corp, conc.ops)
+        return arf
 
     async def fetch_kwic_page(
             self, conc: MQueryConcordance, fromline: int, toline: int,
@@ -254,13 +263,18 @@ class MQueryConcordanceService(ConcordanceService):
         return await self.get_conc(corp, None, q, asnc=0, cutoff=cutoff)
 
     async def get_calc_status(self, corp, q, cutoff):
-        size = await self.fetch_size(corp, translate_ops(q, corp))
+        ops = translate_ops(q, corp)
+        arf = None
+        if corp.subcorpus_id:  # (KonText does not show ARF for subcorpora)
+            size = await self.fetch_size(corp, ops)
+        else:
+            size, arf = await self.fetch_size_and_arf(corp, ops)
         return ConcCalcStatus(
             finished=True,
             concsize=size,
             fullsize=size,
             relconcsize=1000000.0 * size / corp.search_size if corp.search_size else 0,
-            arf=None)
+            arf=round(arf, 2) if arf is not None else None)
 
     async def get_stored_size(self, corp, q, cutoff):
         try:

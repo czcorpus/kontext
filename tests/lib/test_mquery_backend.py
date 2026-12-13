@@ -254,5 +254,23 @@ class MQueryDispersionTest(unittest.TestCase):
         self.assertEqual(sum(b.freq for b in bins), 30)
 
 
+class MQueryArfTest(unittest.TestCase):
+
+    def test_calc_status_arf(self):
+        from search_backend.mquery.conc import MQueryConcordanceService
+        corp = MQueryKCorpus('susanne', MQueryCorpusInfo(INFO, REGISTRY), backend_id='mq')
+        client = _FakeClient({'total': 31, 'arf': 6.487, 'ipm': 206.081})
+        status = asyncio.run(MQueryConcordanceService(client).get_calc_status(corp, ['aword,[lemma="jury"]'], 0))
+        self.assertEqual(client.requests[0][0], '/term-frequency')
+        self.assertEqual((status.concsize, status.arf), (31, 6.49))
+
+    def test_fetch_arf(self):
+        corp = MQueryKCorpus('susanne', MQueryCorpusInfo(INFO, REGISTRY), backend_id='mq')
+        client = _FakeClient({'total': 31, 'arf': 6.487})
+        conc = SimpleNamespace(corp=corp, ops=[{'op': 'query', 'q': '[lemma="jury"]'}])
+        self.assertEqual(asyncio.run(MQueryConcordanceService(client).fetch_arf(conc)), 6.487)
+        self.assertEqual(client.requests[0][2], {'ops': [{'op': 'query', 'q': '[lemma="jury"]'}]})
+
+
 if __name__ == '__main__':
     unittest.main()
