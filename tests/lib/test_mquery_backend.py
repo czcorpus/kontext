@@ -13,6 +13,7 @@
 
 
 import unittest
+from types import SimpleNamespace
 
 import plugins  # noqa: F401 (the same import order as in the app prevents a circular import)
 
@@ -20,7 +21,12 @@ from search_backend.abstract import UnsupportedBackendFeature
 from search_backend.mquery.colls import coll_window
 from search_backend.mquery.conc import translate_ops, translate_sort
 from search_backend.mquery.freqs import kontext_values, translate_freq_crit
-from search_backend.mquery.corpus import MQueryCorpusInfo, MQueryKCorpus
+from action.argmapping.subcorpus import (
+    CreateSubcorpusArgs, CreateSubcorpusRawCQLArgs, CreateSubcorpusWithinArgs)
+from action.errors import UserReadableException
+from search_backend.mquery.conc import MQueryConcordanceService
+from search_backend.mquery.corpus import MQueryCorpusInfo, MQueryKCorpus, MQueryKSubcorpus
+from search_backend.mquery.subcorpus import creation_request
 
 INFO = {
     'corpus': {
@@ -134,6 +140,48 @@ class MQueryFreqsCollsTest(unittest.TestCase):
         for w in ((3, -3), (0, 0), (2, 4), (-4, -2)):
             with self.assertRaises(UnsupportedBackendFeature, msg=str(w)):
                 coll_window(*w)
+
+
+class MQuerySubcorpusTest(unittest.TestCase):
+
+    def setUp(self):
+        self.corp = MQueryKCorpus('susanne', MQueryCorpusInfo(INFO, REGISTRY), backend_id='mq')
+
+    def test_subcorpus(self):
+        subc = MQueryKSubcorpus(self.corp, SimpleNamespace(id='abc123', size=4611, is_draft=False))
+        self.assertEqual(subc.size, 150426)  # the whole corpus (as in Manatee)
+        self.assertEqual(subc.search_size, 4611)
+        self.assertEqual(subc.mquery_subcorpus, 'abc123')
+        self.assertEqual(subc.cache_key, 'mquery:susanne/abc123')
+        self.assertEqual(
+            MQueryConcordanceService.request_base(subc, []), {'ops': [], 'subcorpus': 'abc123'})
+        self.assertEqual(MQueryConcordanceService.request_base(self.corp, []), {'ops': []})
+
+    def test_draft(self):
+        subc = MQueryKSubcorpus(self.corp, SimpleNamespace(id='abc123', size=0, is_draft=True))
+        self.assertIsNone(subc.mquery_subcorpus)
+        self.assertEqual(subc.search_size, 150426)
+
+    def test_creation_request(self):
+        base = dict(corpname='susanne', subcname='x', description='', aligned_corpora=[])
+        tt = CreateSubcorpusArgs(
+            **base, form_type='tt-sel', text_types={'doc.file': ['A01']},
+            text_types_cql='aword,[] within <doc file="A01" /> within <p n="1" />')
+        self.assertEqual(
+            creation_request(tt, [('doc', 'file="A01"')]), {'structure': 'doc', 'structQuery': 'file="A01"'})
+        self.assertEqual(
+            creation_request(tt, [('doc', 'file="A01"'), ('p', 'n="1"')]),
+            {'q': '[] within <doc file="A01" /> within <p n="1" />'})
+        within = CreateSubcorpusWithinArgs(
+            **base, form_type='within', within=[
+                dict(negated=False, structure_name='doc', attribute_cql='file="A01"'), None,
+                dict(negated=True, structure_name='p', attribute_cql='n="1"')])
+        self.assertEqual(
+            creation_request(within, None), {'q': '[] within <doc file="A01" /> !within <p n="1" />'})
+        cql = CreateSubcorpusRawCQLArgs(**base, form_type='cql', cql=' within <doc file="A01" /> ')
+        self.assertEqual(creation_request(cql, None), {'q': '[] within <doc file="A01" />'})
+        with self.assertRaises(UserReadableException):
+            creation_request(CreateSubcorpusRawCQLArgs(**base, form_type='cql', cql=''), None)
 
 
 if __name__ == '__main__':

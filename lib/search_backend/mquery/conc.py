@@ -202,7 +202,10 @@ class MQueryConcordanceService(ConcordanceService):
         """
         Arguments describing a concordance (accepted by all the MQuery endpoints building a concordance)
         """
-        return dict(ops=ops)
+        ans = dict(ops=ops)
+        if corp.mquery_subcorpus:
+            ans['subcorpus'] = corp.mquery_subcorpus
+        return ans
 
     async def fetch_size(self, corp: MQueryKCorpus, ops: List[Dict[str, Any]]) -> int:
         ans = await self._client.post(

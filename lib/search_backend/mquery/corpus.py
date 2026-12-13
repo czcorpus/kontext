@@ -146,6 +146,13 @@ class MQueryKCorpus(AbstractKCorpus):
         return False
 
     @property
+    def mquery_subcorpus(self) -> Optional[str]:
+        """
+        An ID of a saved subcorpus to be passed to MQuery (None for a whole corpus)
+        """
+        return None
+
+    @property
     def corp_mtime(self):
         async def awaitable():
             return self._loaded_at
@@ -159,3 +166,74 @@ class MQueryKCorpus(AbstractKCorpus):
 
     def get_structs(self) -> List[str]:
         return list(self._info.structs)
+
+
+class MQueryKSubcorpus(MQueryKCorpus):
+    """
+    A subcorpus of a corpus served by MQuery. The subcorpus data are stored
+    by MQuery as a saved subcorpus (with the same ID as the KonText's subcorpus).
+    Its ID is passed along with each request.
+
+    A draft subcorpus has no data and behaves like the whole corpus
+    (just like Manatee's KSubcorpus does for drafts).
+    """
+
+    def __init__(self, parent: MQueryKCorpus, data_record):
+        super().__init__(parent.corpname, parent.mquery_info, backend_id=parent.backend_id)
+        self._data_record = data_record
+
+    def __str__(self):
+        return f'MQueryKSubcorpus(corpname={self.corpname}, subcorpus_id={self.subcorpus_id})'
+
+    @property
+    def mquery_subcorpus(self) -> Optional[str]:
+        return None if self.is_draft else self._data_record.id
+
+    @property
+    def portable_ident(self):
+        return self._data_record
+
+    @property
+    def cache_key(self) -> str:
+        return f'mquery:{self._corpname.lower()}/{self._data_record.id}'
+
+    @property
+    def subcorpus_id(self) -> Optional[str]:
+        return self._data_record.id
+
+    @property
+    def subcorpus_name(self) -> Optional[str]:
+        return getattr(self._data_record, 'name', None)
+
+    @property
+    def is_draft(self) -> bool:
+        return bool(getattr(self._data_record, 'is_draft', False))
+
+    @property
+    def created(self):
+        return getattr(self._data_record, 'created', None)
+
+    @property
+    def author(self):
+        return getattr(self._data_record, 'author_fullname', None)
+
+    @property
+    def author_id(self):
+        return getattr(self._data_record, 'author_id', None)
+
+    @property
+    def description(self):
+        return getattr(self._data_record, 'public_description', None)
+
+    @property
+    def source_description(self):
+        return self.description
+
+    @property
+    def search_size(self) -> int:
+        """
+        The subcorpus size (as in Manatee, 'size' is the size of the whole corpus)
+        """
+        if not self.is_draft and getattr(self._data_record, 'size', None):
+            return int(self._data_record.size)
+        return super().search_size

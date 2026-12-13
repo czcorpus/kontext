@@ -84,8 +84,8 @@ class MQueryClient:
             self._sessions[loop_id] = sess
         return sess
 
-    def _url(self, path: str, corpus_id: str) -> str:
-        return f'{self._conf.url.rstrip("/")}/{path.strip("/")}/{corpus_id}'
+    def _url(self, path: str, corpus_id: str, *extra: str) -> str:
+        return '/'.join([self._conf.url.rstrip('/'), path.strip('/'), corpus_id, *extra])
 
     def _headers(self) -> Dict[str, str]:
         headers = {'Content-Type': 'application/json'}
@@ -121,6 +121,20 @@ class MQueryClient:
     async def post(self, path: str, corpus_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
         async with self._http_session().post(
                 self._url(path, corpus_id), json=body, headers=self._headers()) as resp:
+            return await self._process(resp)
+
+    async def post_item(
+            self, path: str, corpus_id: str, item_id: str, body: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        POST to a resource identified by a corpus and an item, e.g. /tools/subcorpus/{corpus}/{item}
+        """
+        async with self._http_session().post(
+                self._url(path, corpus_id, item_id), json=body, headers=self._headers()) as resp:
+            return await self._process(resp)
+
+    async def delete_item(self, path: str, corpus_id: str, item_id: str) -> Dict[str, Any]:
+        async with self._http_session().delete(
+                self._url(path, corpus_id, item_id), headers=self._headers()) as resp:
             return await self._process(resp)
 
     async def close(self):

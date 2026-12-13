@@ -43,8 +43,9 @@ from .client import MQueryClient, MQueryClientConf
 from .colls import SUPPORTED_MEASURES as COLL_MEASURES
 from .colls import MQueryCollService
 from .conc import SUPPORTED_OPS, MQueryConcordanceService
-from .corpus import MQueryCorpusInfo, MQueryKCorpus
+from .corpus import MQueryCorpusInfo, MQueryKCorpus, MQueryKSubcorpus
 from .freqs import MQueryFreqService
+from .subcorpus import MQuerySubcorpusService
 from .texttypes import MQueryTextTypesService
 
 INFO_CACHE_TTL_SECS = 300
@@ -86,7 +87,7 @@ class MQueryBackend(SearchBackend):
         wordlist=False,
         keywords=False,
         pquery=True,
-        subcorpora=False,
+        subcorpora=True,
         line_groups=False)
 
     def __init__(self, ident: str, conf: MQueryClientConf):
@@ -96,6 +97,7 @@ class MQueryBackend(SearchBackend):
         self._texttypes = MQueryTextTypesService(self._client)
         self._freqs = MQueryFreqService(self._client, self.get_corpus)
         self._colls = MQueryCollService(self._client, self._conc, self.get_corpus)
+        self._subcorpora = MQuerySubcorpusService(self._client)
         self._corp_info_cache: Dict[str, Tuple[float, MQueryCorpusInfo]] = {}
 
     @property
@@ -104,16 +106,36 @@ class MQueryBackend(SearchBackend):
 
     async def get_corpus(self, corpname: str, no_cache_read: bool = False, subcorpus=None) -> MQueryKCorpus:
         """
-        Get a corpus served by MQuery.
+        Get a corpus (or a subcorpus) served by MQuery.
 
         Args:
             corpname: a corpus ID
             no_cache_read: if True, corpus info is fetched from MQuery even if cached
-            subcorpus: subcorpora are not supported yet
+            subcorpus: an optional subcorpus - either an ID, a SubcorpusIdent or a SubcorpusRecord
         """
-        if subcorpus:
+        corp = await self._get_whole_corpus(corpname, no_cache_read)
+        if not subcorpus:
+            return corp
+        return await self._get_subcorpus(corp, subcorpus)
+
+    @staticmethod
+    async def _get_subcorpus(corp: MQueryKCorpus, subcorpus) -> MQueryKSubcorpus:
+        import plugins
+        from corplib.subcorpus import SubcorpusRecord
+
+        record = subcorpus
+        if not isinstance(record, SubcorpusRecord):
+            subc_id = subcorpus if isinstance(subcorpus, str) else subcorpus.id
+            with plugins.runtime.SUBC_STORAGE as sr:
+                record = await sr.get_info(subc_id)
+            if record is None:
+                raise UnsupportedBackendFeature(f'Subcorpus {subc_id} not found')
+        if record.aligned:
             raise UnsupportedBackendFeature(
-                f'Subcorpora are not supported by the search backend "{self._ident}"')
+                f'Subcorpora with aligned corpora are not supported by the search backend "{corp.backend_id}"')
+        return MQueryKSubcorpus(corp, record)
+
+    async def _get_whole_corpus(self, corpname: str, no_cache_read: bool) -> MQueryKCorpus:
         cached = self._corp_info_cache.get(corpname)
         if cached and not no_cache_read and time.time() - cached[0] < INFO_CACHE_TTL_SECS:
             info = cached[1]
@@ -158,7 +180,7 @@ class MQueryBackend(SearchBackend):
 
     @property
     def subcorpora(self) -> SubcorpusService:
-        return _Unsupported('subcorpora', self._ident)
+        return self._subcorpora
 
     @property
     def wordlist(self) -> WordlistService:
