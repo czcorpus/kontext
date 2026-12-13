@@ -17,7 +17,9 @@ import unittest
 import plugins  # noqa: F401 (the same import order as in the app prevents a circular import)
 
 from search_backend.abstract import UnsupportedBackendFeature
+from search_backend.mquery.colls import coll_window
 from search_backend.mquery.conc import translate_ops, translate_sort
+from search_backend.mquery.freqs import kontext_values, translate_freq_crit
 from search_backend.mquery.corpus import MQueryCorpusInfo, MQueryKCorpus
 
 INFO = {
@@ -106,6 +108,30 @@ class MQueryOpsTest(unittest.TestCase):
         self.assertEqual(translate_sort('word 0'), [{'attr': 'word', 'ctx': '0'}])
         with self.assertRaises(UnsupportedBackendFeature):
             translate_sort('word')
+
+
+class MQueryFreqsCollsTest(unittest.TestCase):
+
+    def test_freq_crit(self):
+        self.assertEqual(
+            translate_freq_crit('word/i 0~0>0 tag 1>0'),
+            [{'attr': 'word', 'ctx': '0~0>0', 'ignoreCase': True}, {'attr': 'tag', 'ctx': '1>0'}])
+        self.assertEqual(translate_freq_crit('doc.file'), [{'attr': 'doc.file', 'ctx': '0'}])
+        with self.assertRaises(UnsupportedBackendFeature):
+            translate_freq_crit('word/r 0')
+        self.assertEqual(translate_freq_crit('word/e 0'), [{'attr': 'word', 'ctx': '0'}])
+
+    def test_kontext_values(self):
+        levels = translate_freq_crit('word -1<0 lemma 1>0~2>0')
+        self.assertEqual(kontext_values(['a b', 'c d'], levels), ['a b', 'c  d'])
+
+    def test_coll_window(self):
+        self.assertEqual(coll_window(-3, 3), (3, 3))
+        self.assertEqual(coll_window(0, 5), (0, 5))
+        self.assertEqual(coll_window(-5, 0), (5, 0))
+        for w in ((1, 3), (-3, -1), (0, 0), (3, -3)):
+            with self.assertRaises(UnsupportedBackendFeature, msg=str(w)):
+                coll_window(*w)
 
 
 if __name__ == '__main__':

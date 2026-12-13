@@ -40,8 +40,11 @@ from ..abstract import (
     FreqService, KeywordsService, SearchBackend, SubcorpusService, TextTypesService, UnsupportedBackendFeature,
     WordlistService)
 from .client import MQueryClient, MQueryClientConf
+from .colls import SUPPORTED_MEASURES as COLL_MEASURES
+from .colls import MQueryCollService
 from .conc import SUPPORTED_OPS, MQueryConcordanceService
 from .corpus import MQueryCorpusInfo, MQueryKCorpus
+from .freqs import MQueryFreqService
 from .texttypes import MQueryTextTypesService
 
 INFO_CACHE_TTL_SECS = 300
@@ -76,13 +79,13 @@ class MQueryBackend(SearchBackend):
     _capabilities = BackendCapabilities(
         conc_ops=frozenset(SUPPORTED_OPS & ALL_CONC_OPS),
         aligned_corpora=False,
-        freqs=False,
-        collocations=False,
-        coll_measures='',
+        freqs=True,
+        collocations=True,
+        coll_measures=COLL_MEASURES,
         dispersion=False,
         wordlist=False,
         keywords=False,
-        pquery=False,
+        pquery=True,
         subcorpora=False,
         line_groups=False)
 
@@ -91,6 +94,8 @@ class MQueryBackend(SearchBackend):
         self._client = MQueryClient(conf)
         self._conc = MQueryConcordanceService(self._client)
         self._texttypes = MQueryTextTypesService(self._client)
+        self._freqs = MQueryFreqService(self._client, self.get_corpus)
+        self._colls = MQueryCollService(self._client, self._conc, self.get_corpus)
         self._corp_info_cache: Dict[str, Tuple[float, MQueryCorpusInfo]] = {}
 
     @property
@@ -137,11 +142,11 @@ class MQueryBackend(SearchBackend):
 
     @property
     def freqs(self) -> FreqService:
-        return _Unsupported('freqs', self._ident)
+        return self._freqs
 
     @property
     def colls(self) -> CollService:
-        return _Unsupported('colls', self._ident)
+        return self._colls
 
     @property
     def detail(self) -> DetailService:

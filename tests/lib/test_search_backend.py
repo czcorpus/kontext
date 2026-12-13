@@ -90,9 +90,9 @@ class SearchBackendResolutionTest(unittest.TestCase):
         b = get_backend('mq')
         self.assertEqual((b.ident, b.backend_type), ('mq', 'mquery'))
         self.assertEqual(b.client.conf.conc_cache_ttl, '10m')
-        self.assertFalse(b.capabilities.freqs)
+        self.assertTrue(b.capabilities.freqs)
         with self.assertRaises(UnsupportedBackendFeature):
-            b.freqs.calculate
+            b.wordlist.calculate
 
     def test_per_installation(self):
         self._set_backends(dict(id='pando', type='fqs', url='http://localhost:8787'))

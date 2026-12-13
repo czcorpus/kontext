@@ -199,12 +199,15 @@ class MQueryConcordanceService(ConcordanceService):
 
     @staticmethod
     def request_base(corp: MQueryKCorpus, ops: List[Dict[str, Any]]) -> Dict[str, Any]:
-        return dict(ops=ops, format='kwiclines')
+        """
+        Arguments describing a concordance (accepted by all the MQuery endpoints building a concordance)
+        """
+        return dict(ops=ops)
 
     async def fetch_size(self, corp: MQueryKCorpus, ops: List[Dict[str, Any]]) -> int:
         ans = await self._client.post(
             '/concordance', corp.corpname,
-            dict(self.request_base(corp, ops), maxRows=1, attrs=corp.get_conf('DEFAULTATTR') or 'word'))
+            dict(self.request_base(corp, ops), format='kwiclines', maxRows=1, attrs=corp.get_conf('DEFAULTATTR') or 'word'))
         return int(ans.get('concSize', 0))
 
     async def fetch_arf(self, conc: MQueryConcordance) -> Optional[float]:
@@ -225,7 +228,7 @@ class MQueryConcordanceService(ConcordanceService):
             resp = await self._client.post(
                 '/concordance', conc.corp.corpname,
                 dict(
-                    self.request_base(conc.corp, conc.ops), rowsOffset=fromline, maxRows=num,
+                    self.request_base(conc.corp, conc.ops), format='kwiclines', rowsOffset=fromline, maxRows=num,
                     leftCtx=kwic_view['left'], rightCtx=kwic_view['right'], attrs=kwic_view['attrs'],
                     ctxAttrs=kwic_view['ctxattrs'], structs=kwic_view['structs'],
                     refs=kwic_view['refs']))
