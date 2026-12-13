@@ -126,10 +126,12 @@ class MQueryFreqsCollsTest(unittest.TestCase):
         self.assertEqual(kontext_values(['a b', 'c d'], levels), ['a b', 'c  d'])
 
     def test_coll_window(self):
-        self.assertEqual(coll_window(-3, 3), (3, 3))
-        self.assertEqual(coll_window(0, 5), (0, 5))
-        self.assertEqual(coll_window(-5, 0), (5, 0))
-        for w in ((1, 3), (-3, -1), (0, 0), (3, -3)):
+        self.assertEqual(coll_window(-3, 3), {'srchRangeType': 'both', 'srchLeft': 3, 'srchRight': 3})
+        self.assertEqual(coll_window(-5, 0), {'srchRangeType': 'both', 'srchLeft': 5, 'srchRight': 0})
+        self.assertEqual(coll_window(1, 2), {'srchRangeType': 'right', 'srchRight': 2})
+        self.assertEqual(coll_window(-1, -1), {'srchRangeType': 'left', 'srchLeft': 1})
+        self.assertEqual(coll_window(-4, -1), {'srchRangeType': 'left', 'srchLeft': 4})
+        for w in ((3, -3), (0, 0), (2, 4), (-4, -2)):
             with self.assertRaises(UnsupportedBackendFeature, msg=str(w)):
                 coll_window(*w)
 

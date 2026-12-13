@@ -70,18 +70,22 @@ MEASURES = {
 SUPPORTED_MEASURES = ''.join(MEASURES.keys())
 
 
-def coll_window(cfromw: int, ctow: int) -> (int, int):
+def coll_window(cfromw: int, ctow: int) -> Dict[str, Any]:
     """
-    Manatee's collocation window (positions relative to the KWIC) => MQuery's srchLeft, srchRight
+    Manatee's collocation window (positions relative to the KWIC) => MQuery's arguments
+    (srchRangeType, srchLeft, srchRight). MQuery supports windows around the KWIC
+    and windows adjacent to the KWIC from the left or from the right.
     """
     if cfromw > ctow:
         raise UnsupportedBackendFeature('Invalid collocation window')
-    if cfromw > 0 or ctow < 0:
-        raise UnsupportedBackendFeature(
-            'The search backend supports only collocation windows including the KWIC position')
-    if cfromw == 0 and ctow == 0:
-        raise UnsupportedBackendFeature('Invalid collocation window')
-    return -cfromw, ctow
+    if cfromw <= 0 <= ctow and (cfromw, ctow) != (0, 0):
+        return dict(srchRangeType='both', srchLeft=-cfromw, srchRight=ctow)
+    if ctow == -1:
+        return dict(srchRangeType='left', srchLeft=-cfromw)
+    if cfromw == 1:
+        return dict(srchRangeType='right', srchRight=ctow)
+    raise UnsupportedBackendFeature(
+        'The search backend supports only collocation windows around or adjacent to the KWIC')
 
 
 class MQueryCollService(CollService):
@@ -100,16 +104,15 @@ class MQueryCollService(CollService):
         for m in (args.csortfn + args.cbgrfns):
             if m not in MEASURES:
                 raise UnsupportedBackendFeature(f'Collocation measure "{m}" is not supported by the search backend')
-        left, right = coll_window(args.cfromw, args.ctow)
+        window = coll_window(args.cfromw, args.ctow)
         ops = translate_ops(args.q, corp)
         conc_size = await self._conc_service.fetch_size(corp, ops)
         if conc_size == 0:
             items = []
         else:
             base = dict(
-                MQueryConcordanceService.request_base(corp, ops), srchAttr=args.cattr, srchLeft=left,
-                srchRight=right, minCollFreq=args.cminbgr, minCorpFreq=args.cminfreq,
-                maxItems=conc_size + 1)
+                MQueryConcordanceService.request_base(corp, ops), srchAttr=args.cattr, **window,
+                minCollFreq=args.cminbgr, minCorpFreq=args.cminfreq, maxItems=conc_size + 1)
             measures = [args.csortfn] + [m for m in args.cbgrfns if m != args.csortfn]
             answers = await asyncio.gather(*[
                 self._client.post('/collocations', corp.corpname, dict(base, measure=MEASURES[m]))
