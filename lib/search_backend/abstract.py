@@ -40,8 +40,10 @@ if TYPE_CHECKING:
 # (e.g. ('aword,[lemma="dog"]', 'p0 0 1 [tag="J.*"]', 's word/i 1<0'))
 ConcQuery = Sequence[str]
 
+# search backend types (a configuration may contain multiple named instances of a type)
 BACKEND_MANATEE = 'manatee'
 BACKEND_FQS = 'fqs'
+BACKEND_PANDO = 'pando'
 
 
 class UnsupportedBackendFeature(UserReadableException):
@@ -211,6 +213,17 @@ class ConcordanceService(ABC):
         pass
 
     @abstractmethod
+    async def get_stored_size(
+            self, corp: 'AbstractKCorpus', q: ConcQuery,
+            cutoff: int) -> Union[Tuple[int, int], Tuple[None, None]]:
+        """
+        Get size and full size (the two differ for an implicitly sampled concordance)
+        of an already calculated concordance (e.g. for a description of individual
+        operations of a query chain). Returns (None, None) if the size is not known.
+        """
+        pass
+
+    @abstractmethod
     def kwic(
             self,
             corp: 'AbstractKCorpus',
@@ -280,7 +293,7 @@ class DetailService(ABC):
     """
 
     @abstractmethod
-    def detail_context(
+    async def detail_context(
             self,
             corp: 'AbstractKCorpus',
             pos: int,
@@ -297,14 +310,14 @@ class DetailService(ABC):
         pass
 
     @abstractmethod
-    def full_ref(self, corp: 'AbstractKCorpus', pos: int) -> Dict[str, Any]:
+    async def full_ref(self, corp: 'AbstractKCorpus', pos: int) -> Dict[str, Any]:
         """
         Get values of all the reference attributes (see FULLREF) for a position
         """
         pass
 
     @abstractmethod
-    def matching_structattr(
+    async def matching_structattr(
             self, corp: 'AbstractKCorpus', struct: str, attr: str, val: str,
             search_attr: str) -> Tuple[List[str], int, int]:
         """
@@ -333,7 +346,7 @@ class TextTypesService(ABC):
     """
 
     @abstractmethod
-    def values(
+    async def values(
             self,
             corp: 'AbstractKCorpus',
             subcorpattrs: str,
@@ -476,6 +489,17 @@ class SearchBackend(ABC):
     @property
     @abstractmethod
     def ident(self) -> str:
+        """
+        An ID of the backend instance (as defined in the configuration)
+        """
+        pass
+
+    @property
+    @abstractmethod
+    def backend_type(self) -> str:
+        """
+        A type of the backend (see BACKEND_* constants)
+        """
         pass
 
     @property
@@ -533,4 +557,4 @@ class SearchBackend(ABC):
                 f'Function "{feature}" is not supported by the search backend "{self.ident}"')
 
     def export_client_conf(self):
-        return dict(ident=self.ident, capabilities=self.capabilities.to_client())
+        return dict(ident=self.ident, type=self.backend_type, capabilities=self.capabilities.to_client())

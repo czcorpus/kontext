@@ -21,7 +21,7 @@ import time
 from dataclasses import asdict
 from datetime import datetime
 from subprocess import PIPE, Popen
-from typing import Dict, Iterable, List, Optional, Tuple, Union
+from typing import Any, Dict, Iterable, List, Optional, Tuple, Union
 
 import aiofiles
 import aiofiles.os
@@ -252,6 +252,14 @@ async def calculate_freqs(args: FreqCalcArgs):
                 if calc_result is None:
                     raise BgCalcError('Failed to get expected freqs result')
 
+    return format_freqs_page(args, calc_result)
+
+
+def format_freqs_page(args: FreqCalcArgs, calc_result: FreqCalcResult) -> Dict[str, Any]:
+    """
+    Create a response of a frequency distribution page (keys: lastpage, data, fstart,
+    fmaxitems, conc_size) from a calculated (and possibly already paginated) result.
+    """
     lastpage = None
     fstart = (args.fpage - 1) * args.fpagesize
     ans = []
@@ -305,6 +313,41 @@ def clean_freqs_cache():
 
 
 # ------------------ 2-attribute freq. distribution --------------
+
+
+def filter_ct_dist(
+        mans: List[Tuple[Tuple[str, ...], float, float]],
+        flimit_type: str,
+        flimit: float,
+        max_result_size: int) -> List[Tuple]:
+    """
+    Apply a frequency limit to a joint distribution (2d frequency); see Freq2DCalculation.ct_dist.
+
+    Args:
+        mans -- list of (words, abs. freq., norm)
+    Returns:
+        list of tuples (word1, word2, abs. freq., norm)
+    """
+    if flimit_type == 'abs':
+        ans = [v for v in mans if v[1] >= flimit]
+    elif flimit_type == 'ipm':
+        ans = [v for v in mans if v[1] / float(v[2]) * 1e6 >= flimit]
+    elif flimit_type == 'pabs':
+        values = sorted(mans, key=lambda v: v[1])
+        plimit = int(math.floor(flimit / 100. * len(values)))
+        ans = values[plimit:]
+    elif flimit_type == 'pipm':
+        values = sorted(mans, key=lambda v: v[1] / float(v[2]) * 1e6)
+        # math.floor(x) == math.ceil(x) - 1 (indexing from 0)
+        plimit = math.floor(flimit / 100. * len(values))
+        ans = values[plimit:]
+    else:
+        raise UserReadableException(
+            f'Unknown limit type - expecting one of {{abs, ipm, pabs, pipm}}, got: {flimit_type}')
+    if len(ans) > max_result_size:
+        raise UserReadableException(
+            'The result is too large. Please try to increase the minimum frequency.')
+    return [x[0] + x[1:] for x in ans]
 
 
 class Freq2DCalculationError(Exception):
@@ -372,27 +415,7 @@ class Freq2DCalculation:
             norms = self._calc_1sattr_norms(swords, sattr=attrs[sattr_idx], sattr_idx=sattr_idx)
         else:
             norms = [self._corp.size] * len(swords)
-        mans = list(zip(swords, freqs, norms))
-        if flimit_type == 'abs':
-            ans = [v for v in mans if v[1] >= flimit]
-        elif flimit_type == 'ipm':
-            ans = [v for v in mans if v[1] / float(v[2]) * 1e6 >= flimit]
-        elif flimit_type == 'pabs':
-            values = sorted(mans, key=lambda v: v[1])
-            plimit = int(math.floor(flimit / 100. * len(values)))
-            ans = values[plimit:]
-        elif flimit_type == 'pipm':
-            values = sorted(mans, key=lambda v: v[1] / float(v[2]) * 1e6)
-            # math.floor(x) == math.ceil(x) - 1 (indexing from 0)
-            plimit = math.floor(flimit / 100. * len(values))
-            ans = values[plimit:]
-        else:
-            raise UserReadableException(
-                f'Unknown limit type - expecting one of {{abs, ipm, pabs, pipm}}, got: {flimit_type}')
-        if len(ans) > max_result_size:
-            raise UserReadableException(
-                'The result is too large. Please try to increase the minimum frequency.')
-        return [x[0] + x[1:] for x in ans]
+        return filter_ct_dist(list(zip(swords, freqs, norms)), flimit_type, flimit, max_result_size)
 
     async def run(self):
         """

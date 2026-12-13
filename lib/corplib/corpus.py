@@ -24,7 +24,6 @@ import aiofiles.os
 from corplib.abstract import AbstractKCorpus
 from corplib.subcorpus import SubcorpusIdent
 from manatee import Corpus
-from search_backend.abstract import BACKEND_MANATEE
 
 
 class KCorpus(AbstractKCorpus):
@@ -66,7 +65,8 @@ class KCorpus(AbstractKCorpus):
 
     @property
     def backend_id(self) -> str:
-        return BACKEND_MANATEE
+        from search_backend import manatee_backend_id
+        return manatee_backend_id()
 
     @property
     def cache_key(self):

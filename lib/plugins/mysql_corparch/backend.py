@@ -251,6 +251,26 @@ class Backend(DatabaseBackend):
             'GROUP BY c.name ', (corp_id,))
         return await cursor.fetchone()
 
+    @asynccontextmanager
+    async def standalone_cursor(self, dictionary=True):
+        """
+        A cursor with its own short-lived connection - for contexts without an open
+        connection (e.g. worker tasks). Do not use it where a connection may already
+        be open (e.g. within an HTTP request) as it would replace it.
+        """
+        await self._db.on_aio_task_enter()
+        try:
+            async with self._db.cursor(dictionary=dictionary) as cursor:
+                yield cursor
+        finally:
+            await self._db.on_aio_task_exit()
+
+    async def load_corpus_search_backend(self, cursor: MySQLCursorAbstract, corp_id: str) -> Optional[str]:
+        await cursor.execute(
+            f'SELECT c.search_backend FROM {self._corp_table} AS c WHERE c.name = %s', (corp_id,))
+        row = await cursor.fetchone()
+        return row['search_backend'] if row else None
+
     async def list_corpora(
             self, cursor: MySQLCursorAbstract, user_id, substrs=None, keywords=None, min_size=0, max_size=None, requestable=False,
             offset=0, limit=10000000000, favourites=()) -> Iterable[Dict[str, Any]]:

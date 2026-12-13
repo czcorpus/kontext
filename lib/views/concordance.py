@@ -268,8 +268,8 @@ async def view_conc(
 
             kwic = amodel.search_backend.conc.kwic(amodel.corp, conc, await amodel.get_all_corp_merged_posattrs())
 
-            out['Sort_idx'] = kwic.get_sort_idx(q=amodel.args.q, pagesize=amodel.args.pagesize)
-            out.update(asdict(kwic.kwicpage(kwic_args)))
+            out['Sort_idx'] = await kwic.get_sort_idx(q=amodel.args.q, pagesize=amodel.args.pagesize)
+            out.update(asdict(await kwic.kwicpage(kwic_args)))
             out.update(await amodel.get_conc_sizes(conc))
     except UnknownConcordanceAction as ex:
         raise UserReadableException(str(ex))
@@ -445,8 +445,8 @@ async def restore_conc(amodel: ConcActionModel, req: KRequest, resp: KResponse):
                     amodel.plugin_ctx, corpus_info.tokens_linking.providers,
                     [amodel.args.corpname] + amodel.args.align)
             kwic = amodel.search_backend.conc.kwic(amodel.corp, conc, await amodel.get_all_corp_merged_posattrs())
-            out['Sort_idx'] = kwic.get_sort_idx(q=amodel.args.q, pagesize=amodel.args.pagesize)
-            out.update(asdict(kwic.kwicpage(kwic_args)))
+            out['Sort_idx'] = await kwic.get_sort_idx(q=amodel.args.q, pagesize=amodel.args.pagesize)
+            out.update(asdict(await kwic.kwicpage(kwic_args)))
             out.update(await amodel.get_conc_sizes(conc))
             if req.args.get('next') == 'freqs':
                 out['next_action'] = 'freqs'
@@ -646,11 +646,11 @@ async def ajax_fetch_conc_form_args(
         raise NotFoundException(req.translate('Query information not stored: {}').format(ex))
 
 
-def _widectx(amodel: ConcActionModel, position: int, left_ctx: int, right_ctx: int):
+async def _widectx(amodel: ConcActionModel, position: int, left_ctx: int, right_ctx: int):
     p_attrs = amodel.args.attrs.split(',')
     # prefer 'word' but allow other attr if word is off
     attrs = ['word'] if 'word' in p_attrs else p_attrs[0:1]
-    data = amodel.search_backend.detail.detail_context(
+    data = await amodel.search_backend.detail.detail_context(
         corp=amodel.corp, pos=position, attrs=attrs, structs=amodel.args.structs, hitlen=amodel.args.hitlen,
         detail_left_ctx=left_ctx, detail_right_ctx=right_ctx)
     if left_ctx >= int(data['maxdetail']):
@@ -671,7 +671,7 @@ async def widectx(amodel: ConcActionModel, req: KRequest, resp: KResponse):
     pos = int(req.args.get('pos', '0'))
     left_ctx = int(req.args.get('detail_left_ctx', 40))
     right_ctx = int(req.args.get('detail_right_ctx', 40))
-    return _widectx(amodel, pos, left_ctx, right_ctx)
+    return await _widectx(amodel, pos, left_ctx, right_ctx)
 
 
 @bp.route('/ajax_switch_corpus', methods=['POST'])
@@ -1085,7 +1085,7 @@ async def ajax_get_first_line_select_page(amodel: ConcActionModel, req: KRequest
         asnc=False, cutoff=amodel.args.cutoff)
     amodel.apply_linegroups(conc)
     kwic = amodel.search_backend.conc.kwic(amodel.corp, conc, await amodel.get_all_corp_merged_posattrs())
-    return {'first_page': int((kwic.get_groups_first_line() - 1) / amodel.args.pagesize) + 1}
+    return {'first_page': int(((await kwic.get_groups_first_line()) - 1) / amodel.args.pagesize) + 1}
 
 
 @bp.route('/ajax_rename_line_group', ['POST'])
@@ -1122,7 +1122,7 @@ async def fullref(amodel: ConcActionModel, req: KRequest, resp: KResponse):
     """
     display a full reference
     """
-    return amodel.search_backend.detail.full_ref(corp=amodel.corp, pos=int(req.args.get('pos', '0')))
+    return await amodel.search_backend.detail.full_ref(corp=amodel.corp, pos=int(req.args.get('pos', '0')))
 
 
 # TODO is corpus model enough?
@@ -1191,7 +1191,7 @@ async def matching_structattr(amodel: CorpusActionModel, req: KRequest, resp: KR
             is_invalid(req.args.get('attr_val')) or is_invalid(req.args.get('search_attr'))):
         raise UserReadableException('Invalid character in attribute/structure name/value')
 
-    ans, found, used = amodel.search_backend.detail.matching_structattr(
+    ans, found, used = await amodel.search_backend.detail.matching_structattr(
         amodel.corp, req.args.get('struct'), req.args.get(
             'attr'), req.args.get('attr_val'),
         req.args.get('search_attr'))
@@ -1285,7 +1285,7 @@ async def saveconc(amodel: ConcActionModel, req: KRequest[SaveConcArgs], resp: K
                         amodel.plugin_ctx,
                         corpus_info.tokens_linking.providers,
                         [amodel.args.corpname] + amodel.args.align)
-                data = kwic.kwicpage(kwic_args)
+                data = await kwic.kwicpage(kwic_args)
 
                 maxcontext = int(amodel.corp.get_conf('MAXCONTEXT'))
                 if maxcontext:
@@ -1344,7 +1344,7 @@ class StructctxArgs:
 
 @bp.route('/structctx')
 @http_action(action_model=ConcActionModel, mapped_args=StructctxArgs, access_level=2, return_type='json')
-def structctx(amodel: ConcActionModel, req: KRequest[StructctxArgs], resp: KResponse):
+async def structctx(amodel: ConcActionModel, req: KRequest[StructctxArgs], resp: KResponse):
     """
     display a hit in a context of a structure"
     """
@@ -1355,6 +1355,6 @@ def structctx(amodel: ConcActionModel, req: KRequest[StructctxArgs], resp: KResp
     beg, end = struct_range
     amodel.args.detail_left_ctx = req.mapped_args.pos - beg
     amodel.args.detail_right_ctx = end - req.mapped_args.pos - 1
-    result = _widectx(amodel, req.mapped_args.pos,
+    result = await _widectx(amodel, req.mapped_args.pos,
                       req.mapped_args.left_ctx, req.mapped_args.right_ctx)
     return result

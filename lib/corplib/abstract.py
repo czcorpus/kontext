@@ -246,6 +246,13 @@ class AbstractKCorpus(ABC):
         pass
 
     @property
+    def is_draft(self) -> bool:
+        """
+        Return True if the corpus is a draft subcorpus (i.e. its definition can be still modified)
+        """
+        return False
+
+    @property
     @abstractmethod
     def corp_mtime(self) -> Awaitable[float]:
         pass

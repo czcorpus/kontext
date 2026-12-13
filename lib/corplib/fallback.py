@@ -16,7 +16,7 @@ from typing import Any, Awaitable, List, Optional, Tuple
 from corplib import SubcorpusIdent
 from corplib.abstract import AbstractKCorpus
 from manatee import Corpus
-from search_backend import backend_id_for_corpus
+from search_backend import default_backend_id
 
 
 class EmptyCorpus(AbstractKCorpus):
@@ -25,8 +25,9 @@ class EmptyCorpus(AbstractKCorpus):
     request processing logic operational in some cases.
     """
 
-    def __init__(self, corpname: str = ''):
+    def __init__(self, corpname: str = '', backend_id: Optional[str] = None):
         self._corpname = corpname
+        self._backend_id = backend_id
         self._conf = {
             'ENCODING': 'UTF-8',
             'NAME': self.corpname,
@@ -48,7 +49,7 @@ class EmptyCorpus(AbstractKCorpus):
 
     @property
     def backend_id(self) -> str:
-        return backend_id_for_corpus(self._corpname)
+        return self._backend_id or default_backend_id()
 
     @property
     def human_readable_corpname(self):
@@ -165,12 +166,13 @@ class ErrorCorpus(EmptyCorpus):
     (e.g. user visits URL containing non-existing sub-corpus)
     """
 
-    def __init__(self, err: Exception, corpname: str = '', usesubcorp: str = None):
+    def __init__(
+            self, err: Exception, corpname: str = '', usesubcorp: str = None, backend_id: Optional[str] = None):
         """
         arguments:
         err -- an error which caused that the original corpus failed to initialize
         """
-        super().__init__(corpname)
+        super().__init__(corpname, backend_id=backend_id)
         self._error = err
         self._usesubcorp = usesubcorp
 

@@ -655,48 +655,45 @@
             </element>
             <optional>
                 <element name="search_backends">
-                    <a:documentation>Search engines serving corpora. Without this section, all corpora are served by Manatee.</a:documentation>
+                    <a:documentation>Search engines serving corpora. Without this section, all corpora are served by Manatee. Corpora are assigned to backend instances by the corparch plug-in.</a:documentation>
                     <interleave>
                         <optional>
                             <element name="default">
-                                <a:documentation>A backend serving all corpora not listed in [backend]_corpora</a:documentation>
-                                <choice>
-                                    <value>manatee</value>
-                                    <value>fqs</value>
-                                </choice>
-                            </element>
-                        </optional>
-                        <optional>
-                            <element name="manatee_corpora">
-                                <a:documentation>Corpora served by Manatee (if default is a different backend)</a:documentation>
-                                <zeroOrMore>
-                                    <element name="item"><text /></element>
-                                </zeroOrMore>
-                            </element>
-                        </optional>
-                        <optional>
-                            <element name="fqs_corpora">
-                                <a:documentation>Corpora served by Pando via FQS (if default is a different backend)</a:documentation>
-                                <zeroOrMore>
-                                    <element name="item"><text /></element>
-                                </zeroOrMore>
-                            </element>
-                        </optional>
-                        <optional>
-                            <element name="fqs_url">
-                                <a:documentation>Base URL of the FQS server</a:documentation>
-                                <data type="anyURI" />
-                            </element>
-                        </optional>
-                        <optional>
-                            <element name="fqs_jwt_secret">
-                                <a:documentation>A secret used to sign JWT tokens sent to FQS (HS256)</a:documentation>
+                                <a:documentation>An ID of a backend instance serving corpora without explicit assignment (default: the manatee instance)</a:documentation>
                                 <text />
                             </element>
                         </optional>
                         <optional>
-                            <element name="fqs_timeout_secs">
-                                <data type="positiveInteger" />
+                            <element name="backends">
+                                <zeroOrMore>
+                                    <element name="item">
+                                        <attribute name="id" />
+                                        <attribute name="type">
+                                            <choice>
+                                                <value>manatee</value>
+                                                <value>fqs</value>
+                                                <value>pando</value>
+                                            </choice>
+                                        </attribute>
+                                        <optional>
+                                            <attribute name="url">
+                                                <a:documentation>Base URL of FQS or pando-server (types fqs, pando)</a:documentation>
+                                                <data type="anyURI" />
+                                            </attribute>
+                                        </optional>
+                                        <optional>
+                                            <attribute name="jwt_secret">
+                                                <a:documentation>A secret used to sign JWT tokens (HS256)</a:documentation>
+                                            </attribute>
+                                        </optional>
+                                        <optional>
+                                            <attribute name="timeout_secs">
+                                                <data type="positiveInteger" />
+                                            </attribute>
+                                        </optional>
+                                        <empty />
+                                    </element>
+                                </zeroOrMore>
                             </element>
                         </optional>
                     </interleave>

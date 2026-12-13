@@ -28,7 +28,7 @@ from action.errors import FunctionNotSupported, UserReadableException
 from action.model.corpus import CorpusActionModel
 from bgcalc.task import AsyncTaskStatus
 from corplib.abstract import create_new_subc_ident
-from corplib.subcorpus import KSubcorpus
+from corplib.fallback import ErrorCorpus
 from texttypes.model import TextTypeCollector
 import logging
 
@@ -109,7 +109,7 @@ class SubcorpusActionModel(CorpusActionModel):
         author = self.plugin_ctx.user_dict
         specification, tt_query = await self._get_query_specification(form_type)
 
-        if isinstance(self.corp, KSubcorpus):
+        if self.corp.subcorpus_id and not isinstance(self.corp, ErrorCorpus):
             if not self.corp.is_draft:
                 raise UserReadableException('Cannot modify finished subcorpus', 422)
             subc_id = self.corp.portable_ident

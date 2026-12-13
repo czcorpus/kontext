@@ -21,7 +21,7 @@ import logging
 import os
 from array import array
 from functools import cmp_to_key
-from typing import Any, Dict, List, Optional, Tuple, Union
+from typing import Any, Callable, Dict, List, Optional, Tuple, Union
 
 import aiofiles
 import aiofiles.os
@@ -31,7 +31,7 @@ import plugins
 from corplib.subcorpus import SubcorpusIdent, SubcorpusRecord
 from plugin_types.corparch.corpus import (
     DefaultManateeCorpusInfo, ManateeCorpusInfo)
-from search_backend import BACKEND_MANATEE, backend_id_for_corpus
+from search_backend import BACKEND_MANATEE, backend_id_for_corpus, backend_type, get_backend
 
 from .corpus import AbstractKCorpus, KCorpus
 from .errors import (
@@ -120,12 +120,14 @@ class CorpusFactory:
                 'CorpusFactory not configured for creating subcorpora instances')
         corpname = corp_ident.corpus_name if isinstance(corp_ident, SubcorpusIdent) else corp_ident
         subc_id = corp_ident.id if isinstance(corp_ident, SubcorpusIdent) else ''
-        backend_id = backend_id_for_corpus(corpname)
-        if backend_id != BACKEND_MANATEE:
-            return ErrorCorpus(
-                CorpusInstantiationError(f'search backend "{backend_id}" is not supported yet'),
-                corpname,
-            )
+        try:
+            backend_id = await backend_id_for_corpus(corpname)
+            btype = backend_type(backend_id)
+        except Exception as ex:
+            return ErrorCorpus(CorpusInstantiationError(f'Failed to resolve search backend: {ex}'), corpname)
+        if btype != BACKEND_MANATEE:
+            return await self._get_remote_corpus(
+                backend_id, corpname, corp_ident if isinstance(corp_ident, SubcorpusIdent) else None, no_cache_read)
         registry_file = await self._ensure_reg_file(corpname, corp_variant)
         cache_key = (registry_file, subc_id)
         if cache_key in self._cache and not no_cache_read:
@@ -151,6 +153,24 @@ class CorpusFactory:
             kcorp = KCorpus(corp, corpname)
             self._cache[cache_key] = kcorp
         return kcorp
+
+    async def _get_remote_corpus(
+            self, backend_id: str, corpname: str, subc_ident: Optional[SubcorpusIdent],
+            no_cache_read: bool) -> AbstractKCorpus:
+        subc_id = subc_ident.id if subc_ident else ''
+        cache_key = (f'{backend_id}:{corpname}', subc_id)
+        if cache_key in self._cache and not no_cache_read:
+            return self._cache[cache_key]
+        try:
+            corp = await get_backend(backend_id).get_corpus(corpname, no_cache_read, subcorpus=subc_ident)
+        except Exception as ex:
+            logging.getLogger(__name__).error(
+                f'Failed to load corpus {corpname} from the search backend {backend_id}: {ex}')
+            return ErrorCorpus(
+                CorpusInstantiationError(f'Failed to load corpus {corpname}: {ex}'), corpname, subc_id,
+                backend_id=backend_id)
+        self._cache[cache_key] = corp
+        return corp
 
     async def get_info(self, corpus_id: str) -> ManateeCorpusInfo:
         """
@@ -223,6 +243,30 @@ def texttype_values(
     !!! TODO !!!
 
     """
+    return build_texttype_values(
+        corp, subcorpattrs, maxlistsize, shrink_list, collator_locale,
+        attr_size=lambda n: corp.get_attr(n).id_range(),
+        attr_values=lambda n: _manatee_attr_values(corp, n))
+
+
+def _manatee_attr_values(corp: AbstractKCorpus, name: str) -> List[str]:
+    attr = corp.get_attr(name)
+    return [attr.id2str(i) for i in range(attr.id_range())]
+
+
+def build_texttype_values(
+        corp: AbstractKCorpus,
+        subcorpattrs: str,
+        maxlistsize: int,
+        shrink_list: Union[Tuple[str, ...], List[str]],
+        collator_locale: Optional[str],
+        attr_size: Callable[[str], int],
+        attr_values: Callable[[str], List[str]]
+) -> List[Dict[str, Any]]:
+    """
+    An engine-independent part of texttype_values. Attribute sizes (number of unique values)
+    and values are obtained via provided functions.
+    """
     if subcorpattrs == '#':
         return []
     attrlines = []
@@ -235,7 +279,6 @@ def texttype_values(
         for n in subcorpline.split('|'):
             if n in ('', '#'):
                 continue
-            attr = corp.get_attr(n)
             attrval = {
                 'name': n,
                 'label': corp.get_conf(f'{n}.LABEL') or n,
@@ -247,28 +290,26 @@ def texttype_values(
             multisep = corp.get_conf(f'{n}.MULTISEP')
             is_multival = corp.get_conf(f'{n}.MULTIVAL') in ('y', 'yes')
             if (not hsep and (corp.get_conf(f'{n}.TEXTBOXLENGTH')
-                              or attr.id_range() > maxlistsize or n in shrink_list)):
+                              or attr_size(n) > maxlistsize or n in shrink_list)):
                 attrval['textboxlength'] = (corp.get_conf(f'{n}.TEXTBOXLENGTH') or 24)
             else:  # list of values
                 if conf_bool(corp.get_conf(f'{n}.NUMERIC')):
                     vals = []
-                    for i in range(attr.id_range()):
+                    for v in attr_values(n):
                         try:
-                            vals.append({'v': int(attr.id2str(i))})
+                            vals.append({'v': int(v)})
                         except ValueError:
-                            vals.append({'v': attr.id2str(i)})
+                            vals.append({'v': v})
                 elif hsep:  # hierarchical
-                    vals = [{'v': attr.id2str(i)}
-                            for i in range(attr.id_range())
-                            if multisep not in attr.id2str(i)]
+                    vals = [{'v': v} for v in attr_values(n) if multisep not in v]
                 else:
                     if is_multival:
-                        raw_vals = [attr.id2str(i).split(multisep) for i in range(attr.id_range())]
+                        raw_vals = [v.split(multisep) for v in attr_values(n)]
                         vals = [{'v': x}
                                 for x in sorted(set([s for subl in raw_vals for s in subl]))]
                     else:
 
-                        vals = [{'v': attr.id2str(i)} for i in range(attr.id_range())]
+                        vals = [{'v': v} for v in attr_values(n)]
 
                 if hsep:  # hierarchical
                     attrval['hierarchical'] = hsep

@@ -77,11 +77,12 @@ async def get_conc_desc(
     translate -- if True then all the messages are translated according to the current
                  thread's locale information
     """
-    cache_map = plugins.runtime.CONC_CACHE.instance.get_mapping(corpus)
+    from search_backend import backend_of
+    conc_service = backend_of(corpus).conc
     q = tuple(q)
 
     async def get_size(pos):
-        return await cache_map.get_stored_size(corpus.cache_key, q[:pos + 1], cutoff)
+        return await conc_service.get_stored_size(corpus, q[:pos + 1], cutoff)
 
     def is_aligned_op(query_items, pos):
         return (query_items[pos].startswith('x-') and query_items[pos + 1] == 'p0 0 1 []' and
