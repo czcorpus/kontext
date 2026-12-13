@@ -1,0 +1,270 @@
+# Copyright (c) 2026 Charles University, Faculty of Arts,
+#                    Department of Linguistics
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; version 2
+# dated June, 1991.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+
+# You should have received a copy of the GNU General Public License
+# along with this program; if not, write to the Free Software
+# Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA
+# 02110-1301, USA.
+
+"""
+Concordances calculated by MQuery.
+
+MQuery is stateless: each request describes the whole concordance by a chain
+of operations ("ops") - see MQuery's PLAN-conc-ops.md. KonText's own operation
+chain (q = ['aword,[...]', 'p0 0 1 [...]', 's word/i 1<0', ...]) is therefore
+translated to MQuery ops and sent with each request. MQuery's concordance cache
+makes the replay cheap.
+"""
+
+import logging
+import zlib
+from typing import Any, Dict, List, Optional, Tuple
+
+from conclib.abstract import AbstractConcordance
+
+from ..abstract import ConcCalcStatus, ConcordanceService, ConcQuery, UnsupportedBackendFeature
+from .client import MQueryClient, MQueryError
+from .corpus import MQueryKCorpus
+
+SUPPORTED_OPS = frozenset('qapPnNsrfDFx')
+
+MAX_KWIC_ROWS = 1000
+"""MQuery's limit for the number of lines in the kwiclines format"""
+
+
+class UnsupportedConcOperation(UnsupportedBackendFeature):
+    pass
+
+
+def _op_seed(q: ConcQuery, idx: int) -> int:
+    """
+    A deterministic seed for shuffling so all the pages of a concordance
+    (= repeated replays of the chain) see the same lines.
+    """
+    return (zlib.crc32('\n'.join(q[:idx + 1]).encode('utf-8')) & 0x7fffffff) or 1
+
+
+def translate_sort(crit: str) -> List[Dict[str, Any]]:
+    """
+    Translate KonText's (Manatee's) sort criteria (e.g. 'word/i 1<0', 'lemma/r -1<0 tag 0~0>0')
+    to MQuery sort levels
+    """
+    items = crit.split()
+    if not items or len(items) % 2:
+        raise UnsupportedConcOperation(f'Unsupported sort criteria: {crit}')
+    ans = []
+    for i in range(0, len(items), 2):
+        attr, _, flags = items[i].partition('/')
+        if set(flags) - set('ir'):
+            raise UnsupportedConcOperation(f'Unsupported sort flags: {flags}')
+        level = dict(attr=attr, ctx=items[i + 1])
+        if 'i' in flags:
+            level['ignoreCase'] = True
+        if 'r' in flags:
+            level['retrograde'] = True
+        ans.append(level)
+    return ans
+
+
+def translate_filter(code: str, args: str) -> Dict[str, Any]:
+    try:
+        lctx, rctx, rank, query = args.split(None, 3)
+        rank = int(rank)
+    except ValueError:
+        raise UnsupportedConcOperation(f'Invalid filter arguments: {args}')
+    ans = dict(op='filter', positive=code in 'pP', **{'from': lctx, 'to': rctx}, q=query)
+    if rank != 1:
+        ans['rank'] = rank
+    if code in 'PN':
+        ans['excludeKwic'] = True
+    return ans
+
+
+def translate_ops(q: ConcQuery, corp: MQueryKCorpus) -> List[Dict[str, Any]]:
+    """
+    Translate KonText's concordance operation chain to MQuery ops
+    """
+    if not q:
+        raise UnsupportedConcOperation('Empty query')
+    first = q[0]
+    if first[:1] == 'q':
+        ans = [dict(op='query', q=first[1:])]
+        default_attr = corp.get_conf('DEFAULTATTR')
+        if default_attr:
+            ans[0]['defaultAttr'] = default_attr
+    elif first[:1] == 'a':
+        attr, query = first[1:].split(',', 1)
+        ans = [dict(op='query', q=query, defaultAttr=attr)]
+    else:
+        raise UnsupportedConcOperation(f'Unsupported initial operation: {first[:1]}')
+    for i, op in enumerate(q[1:], 1):
+        code, args = op[:1], op[1:]
+        if code in 'pPnN':
+            ans.append(translate_filter(code, args))
+        elif code == 's':
+            if args.startswith('*'):
+                raise UnsupportedConcOperation('GDEX sorting is not supported by the search backend')
+            ans.append(dict(op='sort', levels=translate_sort(args)))
+        elif code == 'r':
+            try:
+                ans.append(dict(op='sample', size=int(args)))
+            except ValueError:
+                raise UnsupportedConcOperation(f'Unsupported sample size: {args}')
+        elif code == 'f':
+            ans.append(dict(op='shuffle', seed=_op_seed(q, i)))
+        elif code == 'D':
+            ans.append(dict(op='removeNested'))
+        elif code == 'F':
+            ans.append(dict(op='firstInStruct', struct=args))
+        elif code == 'x' and args[:1] != '-':
+            ans.append(dict(op='swapKwicColl', coll=int(args)))
+        else:
+            raise UnsupportedConcOperation(
+                f'Concordance operation "{code}" is not supported by the search backend')
+    return ans
+
+
+class MQueryConcordance(AbstractConcordance):
+    """
+    A concordance calculated by MQuery. It keeps the translated operation chain
+    and the size; KWIC lines are fetched on demand.
+    """
+
+    def __init__(
+            self, corp: MQueryKCorpus, q: ConcQuery, ops: List[Dict[str, Any]], size: int,
+            user_id: Optional[int] = None):
+        self._corp = corp
+        self._q = tuple(q)
+        self._ops = ops
+        self._size = size
+        self._user_id = user_id
+
+    @property
+    def orig_corp(self) -> MQueryKCorpus:
+        return self._corp
+
+    @property
+    def corp(self) -> MQueryKCorpus:
+        return self._corp
+
+    @property
+    def q(self) -> Tuple[str, ...]:
+        return self._q
+
+    @property
+    def ops(self) -> List[Dict[str, Any]]:
+        return self._ops
+
+    @property
+    def user_id(self) -> Optional[int]:
+        return self._user_id
+
+    def size(self) -> int:
+        return self._size
+
+    def fullsize(self) -> int:
+        return self._size
+
+    def finished(self) -> bool:
+        return True
+
+    def set_arf(self, arf: Optional[float]):
+        pass
+
+    def compute_ARF(self) -> float:
+        return 0.0
+
+    def get_conc_file(self) -> Optional[str]:
+        return None
+
+
+class MQueryConcordanceService(ConcordanceService):
+
+    def __init__(self, client: MQueryClient):
+        self._client = client
+
+    @property
+    def client(self) -> MQueryClient:
+        return self._client
+
+    @staticmethod
+    def request_base(corp: MQueryKCorpus, ops: List[Dict[str, Any]]) -> Dict[str, Any]:
+        return dict(ops=ops, format='kwiclines')
+
+    async def fetch_size(self, corp: MQueryKCorpus, ops: List[Dict[str, Any]]) -> int:
+        ans = await self._client.post(
+            '/concordance', corp.corpname,
+            dict(self.request_base(corp, ops), maxRows=1, attrs=corp.get_conf('DEFAULTATTR') or 'word'))
+        return int(ans.get('concSize', 0))
+
+    async def fetch_arf(self, conc: MQueryConcordance) -> Optional[float]:
+        return None  # not provided by MQuery (yet)
+
+    async def fetch_kwic_page(
+            self, conc: MQueryConcordance, fromline: int, toline: int,
+            kwic_view: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """
+        Fetch KWIC lines [fromline, toline) of a concordance in Manatee's KWICLines
+        format. The kwic_view argument has the same form as in the FQS backend
+        (left, right, attrs, ctxattrs, structs, refs).
+        """
+        toline = min(toline, conc.size())
+        ans = []
+        while fromline < toline:
+            num = min(toline - fromline, MAX_KWIC_ROWS)
+            resp = await self._client.post(
+                '/concordance', conc.corp.corpname,
+                dict(
+                    self.request_base(conc.corp, conc.ops), rowsOffset=fromline, maxRows=num,
+                    leftCtx=kwic_view['left'], rightCtx=kwic_view['right'], attrs=kwic_view['attrs'],
+                    ctxAttrs=kwic_view['ctxattrs'], structs=kwic_view['structs'],
+                    refs=kwic_view['refs']))
+            lines = resp.get('lines') or []
+            ans.extend(lines)
+            if len(lines) < num:
+                break
+            fromline += num
+        return ans
+
+    async def get_conc(
+            self, corp, user_id, q=None, fromp=0, pagesize=0, asnc=0, handle_as_slow_query=False, cutoff=0):
+        if cutoff:
+            raise UnsupportedConcOperation('Concordance size limit (cutoff) is not supported by the search backend')
+        ops = translate_ops(q, corp)
+        size = await self.fetch_size(corp, ops)
+        return MQueryConcordance(corp, q, ops, size, user_id)
+
+    async def require_existing_conc(self, corp, q, cutoff):
+        return await self.get_conc(corp, None, q, asnc=0, cutoff=cutoff)
+
+    async def get_calc_status(self, corp, q, cutoff):
+        size = await self.fetch_size(corp, translate_ops(q, corp))
+        return ConcCalcStatus(
+            finished=True,
+            concsize=size,
+            fullsize=size,
+            relconcsize=1000000.0 * size / corp.search_size if corp.search_size else 0,
+            arf=None)
+
+    async def get_stored_size(self, corp, q, cutoff):
+        try:
+            size = await self.fetch_size(corp, translate_ops(q, corp))
+        except (UnsupportedBackendFeature, MQueryError) as ex:
+            logging.getLogger(__name__).warning(f'Failed to get size of concordance {q}: {ex}')
+            return None, None
+        return size, size
+
+    def kwic(self, corp, conc, all_corp_merged_posattrs):
+        # MQuery's kwiclines format is the same as Pando's kwic_view so the FQS KWIC adapter is reused
+        from ..fqs.kwic import FqsKwic
+        return FqsKwic(corp, conc, all_corp_merged_posattrs, self)

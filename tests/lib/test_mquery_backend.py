@@ -1,0 +1,112 @@
+# Copyright (c) 2026 Charles University, Faculty of Arts,
+#                    Department of Linguistics
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; version 2
+# dated June, 1991.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+# GNU General Public License for more details.
+
+
+import unittest
+
+import plugins  # noqa: F401 (the same import order as in the app prevents a circular import)
+
+from search_backend.abstract import UnsupportedBackendFeature
+from search_backend.mquery.conc import translate_ops, translate_sort
+from search_backend.mquery.corpus import MQueryCorpusInfo, MQueryKCorpus
+
+INFO = {
+    'corpus': {
+        'data': {
+            'corpname': 'susanne', 'size': 150426,
+            'attrList': [{'name': 'word', 'size': 16447}, {'name': 'tag', 'size': 420}],
+            'structList': [{'name': 'doc', 'size': 149}],
+        }
+    }
+}
+
+REGISTRY = {
+    'NAME': 'Susanne', 'ATTRLIST': 'word,lemma,tag', 'STRUCTLIST': 'doc,p',
+    'STRUCTATTRLIST': 'doc.file,doc.n', 'DEFAULTATTR': 'lemma', 'FULLREF': 'doc.file,doc.n',
+    'word.MULTISEP': ',',
+}
+
+
+class MQueryCorpusTest(unittest.TestCase):
+
+    def setUp(self):
+        self.corp = MQueryKCorpus('susanne', MQueryCorpusInfo(INFO, REGISTRY), backend_id='mq')
+
+    def test_conf(self):
+        self.assertEqual(self.corp.get_conf('FULLREF'), 'doc.file,doc.n')
+        self.assertEqual(self.corp.get_conf('SUBCORPATTRS'), '')
+        self.assertEqual(self.corp.get_conf('PATH'), '')
+        self.assertEqual(self.corp.human_readable_corpname, 'Susanne')
+        self.assertEqual(self.corp.backend_id, 'mq')
+
+    def test_attrs_and_sizes(self):
+        self.assertEqual(self.corp.get_posattrs(), ['word', 'lemma', 'tag'])
+        self.assertEqual(self.corp.get_structs(), ['doc', 'p'])
+        self.assertEqual(self.corp.get_structattrs(), ['doc.file', 'doc.n'])
+        self.assertEqual(self.corp.size, 150426)
+        self.assertEqual(self.corp.get_posattr_size('tag'), 420)
+        self.assertEqual(self.corp.get_struct_size('doc'), 149)
+        self.assertEqual(self.corp.get_struct_size('p'), 0)
+
+
+class MQueryOpsTest(unittest.TestCase):
+
+    def setUp(self):
+        self.corp = MQueryKCorpus('susanne', MQueryCorpusInfo(INFO, REGISTRY))
+
+    def test_initial_query(self):
+        self.assertEqual(
+            translate_ops(['aword,[lemma="the"]'], self.corp),
+            [{'op': 'query', 'q': '[lemma="the"]', 'defaultAttr': 'word'}])
+        self.assertEqual(
+            translate_ops(['q[tag="NN.*"]'], self.corp),
+            [{'op': 'query', 'q': '[tag="NN.*"]', 'defaultAttr': 'lemma'}])
+
+    def test_chain(self):
+        ops = translate_ops([
+            'aword,[lemma="the"]', 'p1 1 1 [tag="NN.*"]', 'N-3<0 -1<0 -1 [word="of"]', 's word/i 1<0 tag/r 0~0>0',
+            'r250', 'f', 'D', 'Fdoc', 'x1'], self.corp)
+        self.assertEqual(ops[1:], [
+            {'op': 'filter', 'positive': True, 'from': '1', 'to': '1', 'q': '[tag="NN.*"]'},
+            {'op': 'filter', 'positive': False, 'from': '-3<0', 'to': '-1<0', 'q': '[word="of"]', 'rank': -1,
+             'excludeKwic': True},
+            {'op': 'sort', 'levels': [
+                {'attr': 'word', 'ctx': '1<0', 'ignoreCase': True},
+                {'attr': 'tag', 'ctx': '0~0>0', 'retrograde': True}]},
+            {'op': 'sample', 'size': 250},
+            {'op': 'shuffle', 'seed': ops[5]['seed']},
+            {'op': 'removeNested'},
+            {'op': 'firstInStruct', 'struct': 'doc'},
+            {'op': 'swapKwicColl', 'coll': 1},
+        ])
+
+    def test_shuffle_seed_is_deterministic(self):
+        q = ['aword,[]', 'f']
+        self.assertEqual(translate_ops(q, self.corp)[1]['seed'], translate_ops(q, self.corp)[1]['seed'])
+        self.assertNotEqual(
+            translate_ops(q, self.corp)[1]['seed'], translate_ops(['aword,[tag="X"]', 'f'], self.corp)[1]['seed'])
+
+    def test_unsupported(self):
+        for q in (['aword,[]', 'x-intercorp_en'], ['aword,[]', 'g1'], ['aword,[]', 's*gdex'],
+                  ['aword,[]', 'sword/e 0'], ['R[]'], []):
+            with self.assertRaises(UnsupportedBackendFeature, msg=str(q)):
+                translate_ops(q, self.corp)
+
+    def test_sort(self):
+        self.assertEqual(translate_sort('word 0'), [{'attr': 'word', 'ctx': '0'}])
+        with self.assertRaises(UnsupportedBackendFeature):
+            translate_sort('word')
+
+
+if __name__ == '__main__':
+    unittest.main()

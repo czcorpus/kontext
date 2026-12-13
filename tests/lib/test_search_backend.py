@@ -85,6 +85,15 @@ class SearchBackendResolutionTest(unittest.TestCase):
         self.assertEqual(get_backend('legacy').backend_type, BACKEND_MANATEE)
         self.assertEqual(manatee_backend_id(), 'legacy')
 
+    def test_mquery_instance(self):
+        self._set_backends(dict(id='mq', type='mquery', url='http://localhost:8082', conc_cache_ttl='10m'))
+        b = get_backend('mq')
+        self.assertEqual((b.ident, b.backend_type), ('mq', 'mquery'))
+        self.assertEqual(b.client.conf.conc_cache_ttl, '10m')
+        self.assertFalse(b.capabilities.freqs)
+        with self.assertRaises(UnsupportedBackendFeature):
+            b.freqs.calculate
+
     def test_per_installation(self):
         self._set_backends(dict(id='pando', type='fqs', url='http://localhost:8787'))
         settings.set(SECT, 'default', 'pando')

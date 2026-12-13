@@ -673,11 +673,12 @@
                                                 <value>manatee</value>
                                                 <value>fqs</value>
                                                 <value>pando</value>
+                                                <value>mquery</value>
                                             </choice>
                                         </attribute>
                                         <optional>
                                             <attribute name="url">
-                                                <a:documentation>Base URL of FQS or pando-server (types fqs, pando)</a:documentation>
+                                                <a:documentation>Base URL of FQS, pando-server or MQuery (types fqs, pando, mquery)</a:documentation>
                                                 <data type="anyURI" />
                                             </attribute>
                                         </optional>
@@ -689,6 +690,11 @@
                                         <optional>
                                             <attribute name="timeout_secs">
                                                 <data type="positiveInteger" />
+                                            </attribute>
+                                        </optional>
+                                        <optional>
+                                            <attribute name="conc_cache_ttl">
+                                                <a:documentation>MQuery: store calculated concordances for the given time (e.g. 10m)</a:documentation>
                                             </attribute>
                                         </optional>
                                         <empty />

@@ -44,6 +44,7 @@ ConcQuery = Sequence[str]
 BACKEND_MANATEE = 'manatee'
 BACKEND_FQS = 'fqs'
 BACKEND_PANDO = 'pando'
+BACKEND_MQUERY = 'mquery'
 
 
 class UnsupportedBackendFeature(UserReadableException):
