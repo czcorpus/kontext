@@ -43,6 +43,7 @@ from .client import MQueryClient, MQueryClientConf
 from .colls import SUPPORTED_MEASURES as COLL_MEASURES
 from .colls import MQueryCollService
 from .conc import SUPPORTED_OPS, MQueryConcordanceService
+from .detail import MQueryDetailService
 from .corpus import MQueryCorpusInfo, MQueryKCorpus, MQueryKSubcorpus
 from .freqs import MQueryFreqService
 from .subcorpus import MQuerySubcorpusService
@@ -98,6 +99,7 @@ class MQueryBackend(SearchBackend):
         self._freqs = MQueryFreqService(self._client, self.get_corpus)
         self._colls = MQueryCollService(self._client, self._conc, self.get_corpus)
         self._subcorpora = MQuerySubcorpusService(self._client)
+        self._detail = MQueryDetailService(self._client)
         self._corp_info_cache: Dict[str, Tuple[float, MQueryCorpusInfo]] = {}
 
     @property
@@ -172,7 +174,7 @@ class MQueryBackend(SearchBackend):
 
     @property
     def detail(self) -> DetailService:
-        return _Unsupported('detail', self._ident)
+        return self._detail
 
     @property
     def texttypes(self) -> TextTypesService:

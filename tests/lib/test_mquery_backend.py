@@ -12,7 +12,9 @@
 # GNU General Public License for more details.
 
 
+import asyncio
 import unittest
+import unittest.mock
 from types import SimpleNamespace
 
 import plugins  # noqa: F401 (the same import order as in the app prevents a circular import)
@@ -26,6 +28,7 @@ from action.argmapping.subcorpus import (
 from action.errors import UserReadableException
 from search_backend.mquery.conc import MQueryConcordanceService
 from search_backend.mquery.corpus import MQueryCorpusInfo, MQueryKCorpus, MQueryKSubcorpus
+from search_backend.mquery.detail import MQueryDetailService
 from search_backend.mquery.subcorpus import creation_request
 
 INFO = {
@@ -182,6 +185,53 @@ class MQuerySubcorpusTest(unittest.TestCase):
         self.assertEqual(creation_request(cql, None), {'q': '[] within <doc file="A01" />'})
         with self.assertRaises(UserReadableException):
             creation_request(CreateSubcorpusRawCQLArgs(**base, form_type='cql', cql=''), None)
+
+
+class _FakeClient:
+
+    def __init__(self, answer):
+        self.answer = answer
+        self.requests = []
+
+    async def post(self, path, corpus_id, body):
+        self.requests.append((path, corpus_id, body))
+        return self.answer
+
+
+class MQueryDetailTest(unittest.TestCase):
+
+    def setUp(self):
+        self.corp = MQueryKCorpus('susanne', MQueryCorpusInfo(INFO, REGISTRY), backend_id='mq')
+
+    def test_detail_context(self):
+        client = _FakeClient({'regions': [
+            ['a', '{}', ' b', '{}'], ['b', '{}'], ['b', '{}', ' c', '{}', '</p>', 'strc'], ['b', '{}'], ['b', '{}']]})
+        ans = asyncio.run(MQueryDetailService(client).detail_context(
+            self.corp, 1, detail_left_ctx=1, detail_right_ctx=1, attrs=['word'], structs='p'))
+        self.assertEqual(client.requests, [('/corp-regions', 'susanne', {
+            'attrs': ['word'], 'structs': ['p'], 'regions': [[0, 2], [1, 2], [1, 3], [1, 2], [1, 2]],
+            'refs': [], 'refsPos': 0})])
+        self.assertEqual(ans['content'], [
+            {'str': 'a', 'class': ''}, {'str': 'b', 'class': 'coll'}, {'str': 'c', 'class': ''},
+            {'str': '</p>', 'class': 'strc'}])
+        self.assertEqual(ans['expand_left_args'], {'pos': 1, 'detail_left_ctx': 61, 'detail_right_ctx': 1})
+
+    def test_full_ref(self):
+        client = _FakeClient({'regions': [], 'refs': {'doc.file': 'A01', 'doc.n': '1'}})
+        with unittest.mock.patch('settings.get', return_value=None):
+            ans = asyncio.run(MQueryDetailService(client).full_ref(self.corp, 5))
+        self.assertEqual(client.requests[0][2]['refs'], ['doc.file', 'doc.n'])
+        self.assertEqual(client.requests[0][2]['refsPos'], 5)
+        self.assertEqual(ans['doc_file'], 'A01')
+        self.assertEqual(ans['Refs'], [{'name': 'doc.file', 'val': 'A01'}, {'name': 'doc.n', 'val': '1'}])
+
+    def test_matching_structattr(self):
+        client = _FakeClient({'concSize': 7, 'items': [{'values': ['b']}, {'values': ['a']}]})
+        ans = asyncio.run(MQueryDetailService(client).matching_structattr(self.corp, 'doc', 'file', 'A"1', 'n'))
+        self.assertEqual(ans, (['a', 'b'], 7, 7))
+        body = client.requests[0][2]
+        self.assertEqual(body['ops'], [{'op': 'query', 'q': '<doc file="A\\"1">[]'}])
+        self.assertEqual(body['levels'], [{'attr': 'doc.n', 'ctx': '0'}])
 
 
 if __name__ == '__main__':
