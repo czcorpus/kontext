@@ -27,9 +27,11 @@ Details of individual corpus positions as provided by MQuery:
   distribution of a concordance `<struct attr="val">[]` by `struct.search_attr`
 """
 
+import asyncio
 from typing import Any, Dict, List, Sequence
 
 import settings
+from kwiclib.common import tokens2strclass
 from kwiclib.detail import build_detail_context, detail_context_spec, full_ref_attrs, full_ref_data
 
 from ..abstract import DetailService
@@ -83,6 +85,26 @@ class MQueryDetailService(DetailService):
             ans = await self._regions(corp, '', '', [], refs=refs, refs_pos=pos)
             values = ans.get('refs') or {}
         return full_ref_data(corp, pos, values, skip)
+
+    async def token_attrs(self, corp, pos, num_tokens, attrs):
+        posattrs = [a for a in attrs if a and '.' not in a]
+        refs = [a for a in attrs if a and '.' in a]
+        region = [pos, pos + max(1, num_tokens)]
+        reqs = [
+            self._regions(corp, a, '', [region], refs=refs if i == 0 else (), refs_pos=pos)
+            for i, a in enumerate(posattrs)]
+        if not posattrs and refs:
+            reqs.append(self._regions(corp, '', '', [], refs=refs, refs_pos=pos))
+        answers = await asyncio.gather(*reqs)
+        ans = {}
+        for attr, data in zip(posattrs, answers):
+            regions = data.get('regions') or [[]]
+            tokens = tokens2strclass(regions[0] or [])
+            ans[attr] = ' '.join(' '.join(t['str'] for t in tokens).split())
+        ref_values = (answers[0].get('refs') or {}) if answers else {}
+        for r in refs:
+            ans[r] = ref_values.get(r, '')
+        return ans
 
     async def matching_structattr(self, corp, struct, attr, val, search_attr):
         query = '<{struct} {attr}="{val}">[]'.format(struct=struct, attr=attr, val=_cql_str(val))

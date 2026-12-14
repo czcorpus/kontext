@@ -16,7 +16,7 @@
 # along with this program; if not, write to the Free Software
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
 
-import conclib
+from search_backend import backend_of
 from plugin_types.token_connect import AbstractBackend
 from plugins.default_token_connect.backends.cache import cached
 
@@ -48,7 +48,7 @@ class ManateeWideCtxBackend(AbstractBackend):
         # prefer 'word' but allow other attr if word is off
         attrs = ['word'] if 'word' in p_attrs else p_attrs[0:1]
         left_ctx, right_ctx = context if context is not None else (40, 40)
-        data = conclib.get_detail_context(
+        data = await backend_of(maincorp).detail.detail_context(
             corp=maincorp, pos=token_id, attrs=attrs, structs=','.join(structs),
             hitlen=num_tokens, detail_left_ctx=left_ctx, detail_right_ctx=right_ctx)
         if left_ctx >= int(data['maxdetail']):

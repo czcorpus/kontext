@@ -146,6 +146,33 @@ class ManateeDetailService(DetailService):
         import conclib
         return conclib.get_full_ref(corp=corp, pos=pos)
 
+    async def token_attrs(self, corp, pos, num_tokens, attrs):
+        import manatee
+        ans = {}
+        for attr in attrs:
+            if attr and '.' not in attr:
+                mattr = corp.get_attr(attr)
+                ans[attr] = ' '.join(mattr.pos2str(pos + i) for i in range(num_tokens)).strip()
+        refs = [x for x in attrs if x and '.' in x]
+        if len(refs) > 0:
+            refs_mapping = {}
+            for n in refs:
+                lab = corp.get_conf(f'{n}.LABEL')
+                refs_mapping[lab if lab else n] = n
+                ans[n] = ''
+            conc = manatee.Concordance(corp.unwrap(), '[#{}]'.format(int(pos)), 1, -1)
+            conc.sync()
+            rs = conc.RS(True, 0, 0)
+            kl = manatee.KWICLines(corp.unwrap(), rs, '-1', '1', 'word', '', '', ','.join(refs))
+            if kl.nextline():
+                for kv in kl.get_refs().split(','):
+                    if '=' in kv:
+                        k, v = kv.split('=', 1)
+                        k = refs_mapping.get(k)
+                        if k:
+                            ans[k] = v
+        return ans
+
     async def matching_structattr(self, corp, struct, attr, val, search_attr):
         import corplib
         return corplib.matching_structattr(corp, struct, attr, val, search_attr)

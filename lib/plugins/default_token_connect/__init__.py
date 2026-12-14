@@ -35,13 +35,11 @@ Required XML configuration: please see config.rng
 import logging
 from typing import Any, Dict, Optional, Sequence, Tuple
 
-import manatee
 import plugins
 from action.control import http_action
 from action.krequest import KRequest
 from action.model.concordance import ConcActionModel
 from action.response import KResponse
-from corplib.corpus import KCorpus
 from plugin_types.corparch import AbstractCorporaArchive
 from plugin_types.general_storage import KeyValueStorage
 from plugin_types.providers import setup_providers
@@ -49,6 +47,7 @@ from plugin_types.token_connect import (
     AbstractBackend, AbstractFrontend, AbstractTokenConnect)
 from plugins.default_token_connect.frontends import ErrorFrontend
 from sanic.blueprints import Blueprint
+from search_backend import backend_of
 
 bp = Blueprint('default_token_connect')
 
@@ -84,52 +83,6 @@ async def fetch_token_detail(amodel: ConcActionModel, req: KRequest, resp: KResp
     return dict(token=token, items=[item for item in resp_data])
 
 
-def fetch_posattr(corp, attr, token_id, num_tokens):
-    ans = []
-    mattr = corp.get_attr(attr)
-    for i in range(num_tokens):
-        ans.append(mattr.pos2str(int(token_id) + i))
-    return ' '.join(ans).strip()
-
-
-def add_structattr_support(corp: KCorpus, attrs, token_id):
-    """
-    A decorator function which turns 'fetch_posattr' into
-    a more general function which is able to load
-    structural attributes too. The load is performed only
-    once for all possible structural attributes.
-    """
-
-    data = {}
-    refs = [x for x in attrs if '.' in x]
-    refs_mapping = {}
-    for n in refs:
-        if n:
-            lab = corp.get_conf(f'{n}.LABEL')
-            refs_mapping[lab if lab else n] = n
-
-    if len(refs) > 0:
-        conc = manatee.Concordance(corp.unwrap(), '[#{}]'.format(int(token_id)), 1, -1)
-        conc.sync()
-        rs = conc.RS(True, 0, 0)
-        kl = manatee.KWICLines(corp.unwrap(), rs, '-1', '1', 'word', '', '', ','.join(refs))
-        if kl.nextline():
-            refs_str = kl.get_refs()
-            for kv in refs_str.split(','):
-                if '=' in kv:
-                    k, v = kv.split('=')
-                    k = refs_mapping.get(k)
-                    data[k] = v
-
-    def decorator(fn):
-        def wrapper(corp, attr, token_id, num_tokens):
-            if '.' in attr:
-                return data[attr]
-            return fn(corp, attr, token_id, num_tokens)
-        return wrapper
-    return decorator
-
-
 class DefaultTokenConnect(AbstractTokenConnect):
 
     def __init__(self, providers: Dict[str, Tuple[AbstractBackend, Optional[AbstractFrontend]]], corparch: AbstractCorporaArchive):
@@ -151,21 +104,26 @@ class DefaultTokenConnect(AbstractTokenConnect):
             context=None):
         ans = []
         # first, we preload all possible required (struct/pos) attributes all
-        # the defined providers need
-        all_attrs = set()
+        # the defined providers need (via the search backend serving the corpus)
+        all_attrs = {'word'}
+        single_token_needed = False
         for backend, _, _ in self.map_providers(providers):
             all_attrs.update(backend.get_required_attrs())
-
-        @add_structattr_support(corpus, all_attrs, token_id)
-        def fetch_any_attr(corp, att, t_id, num_t):
-            return fetch_posattr(corp, att, t_id, num_t)
+            if not backend.supports_multi_tokens():
+                single_token_needed = True
+        detail = backend_of(corpus).detail
+        attr_values = await detail.token_attrs(corpus, token_id, num_tokens, sorted(all_attrs))
+        if single_token_needed and num_tokens > 1:
+            single_attr_values = await detail.token_attrs(corpus, token_id, 1, sorted(all_attrs))
+        else:
+            single_attr_values = attr_values
 
         for backend, frontend, is_kwic_view in self.map_providers(providers):
             try:
                 args = {}
+                values = attr_values if backend.supports_multi_tokens() else single_attr_values
                 for attr in backend.get_required_attrs():
-                    v = fetch_any_attr(corpus, attr, token_id,
-                                       num_tokens if backend.supports_multi_tokens() else 1)
+                    v = values.get(attr, '')
                     if '.' in attr:
                         s, sa = attr.split('.')
                         if s not in args:
@@ -192,8 +150,7 @@ class DefaultTokenConnect(AbstractTokenConnect):
                 ans.append(err_frontend.export_data(
                     dict(error='{0}'.format(ex)), False, lang, is_kwic_view).to_dict())
 
-        word = fetch_posattr(corpus, 'word', token_id, num_tokens)
-        return word, ans
+        return attr_values.get('word', ''), ans
 
     async def is_enabled_for(self, plugin_ctx, corpora):
         if len(corpora) == 0:

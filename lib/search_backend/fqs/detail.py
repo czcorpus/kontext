@@ -29,6 +29,7 @@ Details of individual corpus positions as provided by Pando:
 """
 
 import asyncio
+import logging
 import sys
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -136,6 +137,33 @@ class FqsDetailService(DetailService):
         for n, v in refs:
             data[n.replace('.', '_')] = v
         return data
+
+    async def token_attrs(self, corp, pos, num_tokens, attrs):
+        posattrs = [a for a in attrs if a and '.' not in a]
+        refs = [a for a in attrs if a and '.' in a]
+        ans = {}
+        for a in posattrs:
+            if a != 'word':
+                # Pando provides plain word forms only
+                logging.getLogger(__name__).warning(
+                    'Pando backend cannot provide values of positional attribute %s', a)
+                ans[a] = ''
+        reqs = []
+        if 'word' in posattrs:
+            reg_hitlen = max(1, min(num_tokens, corp.size - pos))
+            reqs.append(self._context(corp, pos, 0, reg_hitlen - 1))
+        if refs:
+            reqs.append(self._context(corp, pos, 0, 0, regions=True))
+        answers = list(await asyncio.gather(*reqs))
+        if 'word' in posattrs:
+            word_ans = answers.pop(0)
+            ans['word'] = ' '.join(x for x in (word_ans.get('match', ''), word_ans.get('right', '')) if x)
+        if refs:
+            regions: Dict[str, Dict[str, str]] = answers.pop(0).get('regions') or {}
+            for r in refs:
+                struct, _, attr = r.partition('.')
+                ans[r] = (regions.get(struct) or {}).get(attr, '')
+        return ans
 
     async def matching_structattr(self, corp, struct, attr, val, search_attr):
         program = (
