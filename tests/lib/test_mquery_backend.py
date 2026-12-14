@@ -269,14 +269,42 @@ class MQueryDispersionTest(unittest.TestCase):
         self.assertEqual(sum(b.freq for b in bins), 30)
 
 
+class _RoutingFakeClient:
+    """
+    A fake MQuery client with answers per endpoint; an answer can be an exception
+    or a list of answers (consumed one by one)
+    """
+
+    def __init__(self, answers):
+        self.answers = answers
+        self.requests = []
+
+    async def post(self, path, corpus_id, body):
+        self.requests.append((path, corpus_id, dict(body)))
+        ans = self.answers[path]
+        if isinstance(ans, list):
+            ans = ans.pop(0)
+        if isinstance(ans, Exception):
+            raise ans
+        return ans
+
+
+def _no_async_calc():
+    from search_backend.mquery.client import MQueryError
+    return MQueryError('no asynchronous calculation of the concordance found', 404)
+
+
 class MQueryArfTest(unittest.TestCase):
 
     def test_calc_status_arf(self):
         from search_backend.mquery.conc import MQueryConcordanceService
         corp = MQueryKCorpus('susanne', MQueryCorpusInfo(INFO, REGISTRY), backend_id='mq')
-        client = _FakeClient({'total': 31, 'arf': 6.487, 'ipm': 206.081})
+        client = _RoutingFakeClient({
+            '/conc-calc-status': _no_async_calc(),
+            '/term-frequency': {'total': 31, 'arf': 6.487, 'ipm': 206.081}})
         status = asyncio.run(MQueryConcordanceService(client).get_calc_status(corp, ['aword,[lemma="jury"]'], 0))
-        self.assertEqual(client.requests[0][0], '/term-frequency')
+        self.assertEqual([r[0] for r in client.requests], ['/conc-calc-status', '/term-frequency'])
+        self.assertTrue(status.finished)
         self.assertEqual((status.concsize, status.arf), (31, 6.49))
 
     def test_fetch_arf(self):
@@ -427,3 +455,80 @@ class MQueryAlignedKwicTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class MQueryAsyncConcTest(unittest.TestCase):
+
+    Q = ['aword,[lemma="jury"]']
+
+    def setUp(self):
+        self.corp = MQueryKCorpus('susanne', MQueryCorpusInfo(INFO, REGISTRY), backend_id='mq')
+
+    def test_get_conc_async(self):
+        client = _RoutingFakeClient({'/concordance': {'concSize': 120, 'finished': False, 'lines': [{}]}})
+        conc = asyncio.run(MQueryConcordanceService(client).get_conc(
+            self.corp, 1, self.Q, fromp=2, pagesize=20, asnc=1))
+        self.assertFalse(conc.finished())
+        self.assertEqual(conc.size(), 120)
+        body = client.requests[0][2]
+        self.assertEqual(body['async'], 1)
+        # the page 2 must be available
+        self.assertEqual((body['rowsOffset'], body['maxRows']), (39, 1))
+
+    def test_get_conc_async_small_conc(self):
+        from search_backend.mquery.client import MQueryQueryError
+        client = _RoutingFakeClient({'/concordance': [
+            MQueryQueryError('invalid rows range', 400, {'code': 400, 'error': 'invalid rows range'}),
+            {'concSize': 7, 'finished': True, 'lines': [{}]}]})
+        conc = asyncio.run(MQueryConcordanceService(client).get_conc(
+            self.corp, 1, self.Q, fromp=1, pagesize=20, asnc=1))
+        self.assertTrue(conc.finished())
+        self.assertEqual(conc.size(), 7)
+        self.assertEqual([r[2]['rowsOffset'] for r in client.requests], [19, 0])
+
+    def test_get_conc_async_query_error(self):
+        from search_backend.mquery.client import MQueryQueryError
+        client = _RoutingFakeClient({'/concordance': MQueryQueryError(
+            'syntax error', 400, {'opIndex': 0, 'code': 'cqlSyntaxError', 'error': 'syntax error'})})
+        with self.assertRaises(MQueryQueryError):
+            asyncio.run(MQueryConcordanceService(client).get_conc(
+                self.corp, 1, self.Q, fromp=1, pagesize=20, asnc=1))
+        self.assertEqual(len(client.requests), 1)
+
+    def test_get_conc_chain_is_sync(self):
+        client = _RoutingFakeClient({'/concordance': {'concSize': 10, 'lines': []}})
+        conc = asyncio.run(MQueryConcordanceService(client).get_conc(
+            self.corp, 1, self.Q + ['D'], fromp=1, pagesize=20, asnc=1))
+        self.assertTrue(conc.finished())
+        self.assertNotIn('async', client.requests[0][2])
+
+    def test_calc_status_running(self):
+        client = _RoutingFakeClient({
+            '/conc-calc-status': {'finished': False, 'concSize': 1000, 'fullSize': 1000}})
+        status = asyncio.run(MQueryConcordanceService(client).get_calc_status(self.corp, self.Q, 0))
+        self.assertFalse(status.finished)
+        self.assertEqual((status.concsize, status.fullsize, status.arf), (1000, 1000, None))
+        self.assertEqual(len(client.requests), 1)  # no (blocking) size/ARF request
+
+    def test_calc_status_failed(self):
+        from search_backend.mquery.client import MQueryError
+        client = _RoutingFakeClient({
+            '/conc-calc-status': {'finished': True, 'concSize': 0, 'fullSize': 0, 'error': 'time limit'}})
+        with self.assertRaises(MQueryError):
+            asyncio.run(MQueryConcordanceService(client).get_calc_status(self.corp, self.Q, 0))
+
+    def test_calc_status_of_chain(self):
+        client = _RoutingFakeClient({'/term-frequency': {'total': 5, 'arf': 1.0}})
+        status = asyncio.run(MQueryConcordanceService(client).get_calc_status(self.corp, self.Q + ['D'], 0))
+        self.assertTrue(status.finished)
+        self.assertEqual([r[0] for r in client.requests], ['/term-frequency'])
+
+    def test_kwic_page_of_unfinished_conc(self):
+        view = dict(left='-5', right='5', attrs='word', ctxattrs='word', structs='', refs='')
+        for finished in (False, True):
+            client = _RoutingFakeClient({'/concordance': {'lines': [{}, {}], 'concSize': 500}})
+            service = MQueryConcordanceService(client)
+            conc = MQueryConcordance(
+                self.corp, self.Q, [{'op': 'query', 'q': '[lemma="jury"]'}], 500, finished=finished)
+            asyncio.run(service.fetch_kwic_page(conc, 0, 2, view))
+            self.assertEqual('async' in client.requests[0][2], not finished)

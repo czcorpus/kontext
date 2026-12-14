@@ -24,6 +24,13 @@ of operations ("ops") - see MQuery's PLAN-conc-ops.md. KonText's own operation
 chain (q = ['aword,[...]', 'p0 0 1 [...]', 's word/i 1<0', ...]) is therefore
 translated to MQuery ops and sent with each request. MQuery's concordance cache
 makes the replay cheap.
+
+A plain query (a chain with a single operation) can be calculated asynchronously
+(see the `async` argument of MQuery's /concordance): the first page is available
+once the respective lines are found and the rest of the concordance is calculated
+in the background. The client then polls the progress (get_calc_status) and all
+the other requests on the same query are served from the partial result or they
+wait (on MQuery's side) for the complete concordance.
 """
 
 import logging
@@ -33,7 +40,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from conclib.abstract import AbstractConcordance
 
 from ..abstract import ConcCalcStatus, ConcordanceService, ConcQuery, UnsupportedBackendFeature
-from .client import MQueryClient, MQueryError
+from .client import MQueryClient, MQueryError, MQueryQueryError
 from .corpus import MQueryKCorpus
 
 SUPPORTED_OPS = frozenset('qapPnNsrfDFxX')
@@ -148,12 +155,13 @@ class MQueryConcordance(AbstractConcordance):
 
     def __init__(
             self, corp: MQueryKCorpus, q: ConcQuery, ops: List[Dict[str, Any]], size: int,
-            user_id: Optional[int] = None):
+            user_id: Optional[int] = None, finished: bool = True):
         self._corp = corp
         self._q = tuple(q)
         self._ops = ops
         self._size = size
         self._user_id = user_id
+        self._finished = finished
         self._arf: Optional[float] = None
 
     @property
@@ -190,7 +198,7 @@ class MQueryConcordance(AbstractConcordance):
         return self._size
 
     def finished(self) -> bool:
-        return True
+        return self._finished
 
     def set_arf(self, arf: Optional[float]):
         self._arf = arf
@@ -226,6 +234,38 @@ class MQueryConcordanceService(ConcordanceService):
             '/concordance', corp.corpname,
             dict(self.request_base(corp, ops), format='kwiclines', maxRows=1, attrs=corp.get_conf('DEFAULTATTR') or 'word'))
         return int(ans.get('concSize', 0))
+
+    async def fetch_size_async(
+            self, corp: MQueryKCorpus, ops: List[Dict[str, Any]], min_size: int) -> Tuple[int, bool]:
+        """
+        Start (or join) an asynchronous calculation of a concordance and wait until
+        at least min_size lines are available (or the calculation finishes).
+        Returns the current size and whether the calculation has finished.
+        """
+        args = dict(
+            self.request_base(corp, ops), format='kwiclines', rowsOffset=max(0, min_size - 1), maxRows=1,
+            attrs=corp.get_conf('DEFAULTATTR') or 'word')
+        args['async'] = 1
+        try:
+            ans = await self._client.post('/concordance', corp.corpname, args)
+        except MQueryQueryError as ex:
+            if not args['rowsOffset'] or ex.op_index is not None:
+                raise
+            # the (finished) concordance is smaller than min_size
+            args['rowsOffset'] = 0
+            ans = await self._client.post('/concordance', corp.corpname, args)
+        return int(ans.get('concSize', 0)), bool(ans.get('finished', True))
+
+    async def fetch_calc_status(self, corp: MQueryKCorpus, ops: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        """
+        Get a progress of an asynchronous calculation (None if there is no such calculation)
+        """
+        try:
+            return await self._client.post('/conc-calc-status', corp.corpname, self.request_base(corp, ops))
+        except MQueryError as ex:
+            if ex.status == 404:
+                return None
+            raise
 
     async def fetch_size_and_arf(self, corp: MQueryKCorpus, ops: List[Dict[str, Any]]) -> Tuple[int, float]:
         """
@@ -269,6 +309,9 @@ class MQueryConcordanceService(ConcordanceService):
                 refs=kwic_view['refs'])
             if aligned_corpus:
                 args['alignedCorpus'] = aligned_corpus
+            if not conc.finished():
+                # lines are read from the partial result of the running calculation
+                args['async'] = 1
             resp = await self._client.post('/concordance', conc.corp.corpname, args)
             lines = resp.get('lines') or []
             in_conc = resp.get('alignedCorpora') or []
@@ -283,14 +326,33 @@ class MQueryConcordanceService(ConcordanceService):
         if cutoff:
             raise UnsupportedConcOperation('Concordance size limit (cutoff) is not supported by the search backend')
         ops = translate_ops(q, corp)
+        if asnc and len(ops) == 1:
+            # (any other operation requires a complete concordance)
+            size, finished = await self.fetch_size_async(corp, ops, max(1, fromp) * pagesize)
+            return MQueryConcordance(corp, q, ops, size, user_id, finished=finished)
         size = await self.fetch_size(corp, ops)
         return MQueryConcordance(corp, q, ops, size, user_id)
 
     async def require_existing_conc(self, corp, q, cutoff):
+        # note: in case the base query is being calculated asynchronously, MQuery waits
+        # for the calculation and uses its result (no recalculation)
         return await self.get_conc(corp, None, q, asnc=0, cutoff=cutoff)
 
     async def get_calc_status(self, corp, q, cutoff):
         ops = translate_ops(q, corp)
+        if len(ops) == 1:
+            status = await self.fetch_calc_status(corp, ops)
+            if status is not None and status.get('error'):
+                raise MQueryError(f'MQuery error: {status["error"]}')
+            if status is not None and not status.get('finished', True):
+                size = int(status.get('concSize', 0))
+                return ConcCalcStatus(
+                    finished=False,
+                    concsize=size,
+                    fullsize=int(status.get('fullSize', size)),
+                    relconcsize=1000000.0 * size / corp.search_size if corp.search_size else 0,
+                    arf=None)
+        # finished (or synchronous) calculation => the concordance is cached
         arf = None
         if corp.subcorpus_id:  # (KonText does not show ARF for subcorpora)
             size = await self.fetch_size(corp, ops)
