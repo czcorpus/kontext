@@ -111,7 +111,8 @@ class MQueryKCorpus(AbstractKCorpus):
         return self._conf.get(key, '')
 
     def get_conffile(self) -> Optional[str]:
-        return None
+        # (the same as with Manatee where the registry file name is the corpus name)
+        return self._corpname
 
     @property
     def size(self) -> int:

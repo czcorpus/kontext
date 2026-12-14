@@ -67,7 +67,7 @@ class MQueryBackend(SearchBackend):
 
     _capabilities = BackendCapabilities(
         conc_ops=frozenset(SUPPORTED_OPS & ALL_CONC_OPS),
-        aligned_corpora=False,
+        aligned_corpora=True,
         freqs=True,
         collocations=True,
         coll_measures=COLL_MEASURES,

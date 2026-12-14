@@ -36,7 +36,7 @@ from ..abstract import ConcCalcStatus, ConcordanceService, ConcQuery, Unsupporte
 from .client import MQueryClient, MQueryError
 from .corpus import MQueryKCorpus
 
-SUPPORTED_OPS = frozenset('qapPnNsrfDFx')
+SUPPORTED_OPS = frozenset('qapPnNsrfDFxX')
 
 MAX_KWIC_ROWS = 1000
 """MQuery's limit for the number of lines in the kwiclines format"""
@@ -128,6 +128,9 @@ def translate_ops(q: ConcQuery, corp: MQueryKCorpus) -> List[Dict[str, Any]]:
             ans.append(dict(op='firstInStruct', struct=args))
         elif code == 'x' and args[:1] != '-':
             ans.append(dict(op='swapKwicColl', coll=int(args)))
+        elif code == 'X':
+            # removes lines without an aligned segment in the corpus (an aligned corpus without a query)
+            ans.append(dict(op='filterAligned', corpus=args))
         else:
             raise UnsupportedConcOperation(
                 f'Concordance operation "{code}" is not supported by the search backend')
@@ -233,23 +236,37 @@ class MQueryConcordanceService(ConcordanceService):
         format. The kwic_view argument has the same form as in the FQS backend
         (left, right, attrs, ctxattrs, structs, refs).
         """
+        lines, _ = await self.fetch_kwic_page_ext(conc, fromline, toline, kwic_view)
+        return lines
+
+    async def fetch_kwic_page_ext(
+            self, conc: MQueryConcordance, fromline: int, toline: int,
+            kwic_view: Dict[str, Any], aligned_corpus: Optional[str] = None) -> Tuple[List[Dict[str, Any]], List[str]]:
+        """
+        Like fetch_kwic_page but optionally for an aligned corpus (in such case, the lines
+        are the aligned ones - see Manatee's Concordance.switch_aligned). Returns also names
+        of aligned corpora which are part of the concordance (e.g. via `within corp2: [...]`).
+        """
         toline = min(toline, conc.size())
         ans = []
+        in_conc: List[str] = []
         while fromline < toline:
             num = min(toline - fromline, MAX_KWIC_ROWS)
-            resp = await self._client.post(
-                '/concordance', conc.corp.corpname,
-                dict(
-                    self.request_base(conc.corp, conc.ops), format='kwiclines', rowsOffset=fromline, maxRows=num,
-                    leftCtx=kwic_view['left'], rightCtx=kwic_view['right'], attrs=kwic_view['attrs'],
-                    ctxAttrs=kwic_view['ctxattrs'], structs=kwic_view['structs'],
-                    refs=kwic_view['refs']))
+            args = dict(
+                self.request_base(conc.corp, conc.ops), format='kwiclines', rowsOffset=fromline, maxRows=num,
+                leftCtx=kwic_view['left'], rightCtx=kwic_view['right'], attrs=kwic_view['attrs'],
+                ctxAttrs=kwic_view['ctxattrs'], structs=kwic_view['structs'],
+                refs=kwic_view['refs'])
+            if aligned_corpus:
+                args['alignedCorpus'] = aligned_corpus
+            resp = await self._client.post('/concordance', conc.corp.corpname, args)
             lines = resp.get('lines') or []
+            in_conc = resp.get('alignedCorpora') or []
             ans.extend(lines)
             if len(lines) < num:
                 break
             fromline += num
-        return ans
+        return ans, in_conc
 
     async def get_conc(
             self, corp, user_id, q=None, fromp=0, pagesize=0, asnc=0, handle_as_slow_query=False, cutoff=0):
@@ -285,6 +302,5 @@ class MQueryConcordanceService(ConcordanceService):
         return size, size
 
     def kwic(self, corp, conc, all_corp_merged_posattrs):
-        # MQuery's kwiclines format is the same as Pando's kwic_view so the FQS KWIC adapter is reused
-        from ..fqs.kwic import FqsKwic
-        return FqsKwic(corp, conc, all_corp_merged_posattrs, self)
+        from .kwic import MQueryKwic
+        return MQueryKwic(corp, conc, all_corp_merged_posattrs, self)

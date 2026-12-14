@@ -105,6 +105,11 @@ class MQueryOpsTest(unittest.TestCase):
             {'op': 'swapKwicColl', 'coll': 1},
         ])
 
+    def test_filter_aligned(self):
+        self.assertEqual(
+            translate_ops(['aword,[lemma="pes"]', 'Xintercorp_v16_en'], self.corp)[1],
+            {'op': 'filterAligned', 'corpus': 'intercorp_v16_en'})
+
     def test_shuffle_seed_is_deterministic(self):
         q = ['aword,[]', 'f']
         self.assertEqual(translate_ops(q, self.corp)[1]['seed'], translate_ops(q, self.corp)[1]['seed'])
@@ -356,6 +361,37 @@ class MQueryKeywordsTest(unittest.TestCase):
         line = keywords_lines(items, False)[0]
         self.assertFalse(hasattr(line, 'logL'))
         self.assertEqual(line.score, 322.654)
+
+
+class MQueryAlignedKwicTest(unittest.TestCase):
+
+    @staticmethod
+    def _line(word, pos):
+        return dict(pos=pos, kwiclen=1, left=['a', '{}'], kwic=[f' {word}', '{col0 coll}'], right=['b', '{}'], refs=[])
+
+    def test_add_aligns(self):
+        from kwiclib import KwicLinesArgs
+        from kwiclib.common import KwicPageData
+        from search_backend.mquery.kwic import MQueryKwic
+        cs = MQueryKCorpus('ic_cs', MQueryCorpusInfo(INFO, dict(REGISTRY, NAME='Czech')), backend_id='mq')
+        en = MQueryKCorpus('ic_en', MQueryCorpusInfo(INFO, dict(REGISTRY, NAME='English')), backend_id='mq')
+        de = MQueryKCorpus('ic_de', MQueryCorpusInfo(INFO, REGISTRY), backend_id='mq')
+        merged = {c: [('word', True)] for c in ('ic_cs', 'ic_en', 'ic_de')}
+        kwic = MQueryKwic(cs, SimpleNamespace(orig_corp=cs), merged, None)
+        kwic._in_conc = ['ic_en']
+        # the second aligned corpus has a missing translation at the end
+        kwic._aligned_prefetched = {'ic_en': [self._line('dog', 10), self._line('dogs', 20)],
+                                    'ic_de': [self._line('Hund', 5)]}
+        result = KwicPageData()
+        result.Lines = [dict(linenum=0), dict(linenum=1)]
+        kwic.add_aligns(result, KwicLinesArgs(alignlist=[en, de], fromline=0, toline=2))
+        self.assertEqual(result.KWICCorps, ['ic_en', 'ic_cs'])
+        self.assertEqual(result.CorporaColumns, [
+            dict(n='ic_cs', label='Czech'), dict(n='ic_en', label='English'), dict(n='ic_de', label='Susanne')])
+        self.assertEqual([a[0]['Kwic'][0]['str'] for a in (result.Lines[0]['Align'], result.Lines[1]['Align'])],
+                         ['dog', 'dogs'])
+        self.assertEqual(result.Lines[0]['Align'][1]['Kwic'][0]['str'], 'Hund')
+        self.assertEqual(result.Lines[1]['Align'][1]['Kwic'], [])  # (an empty cell)
 
 
 if __name__ == '__main__':
