@@ -21,7 +21,7 @@ import plugins  # noqa: F401 (the same import order as in the app prevents a cir
 
 from search_backend.abstract import UnsupportedBackendFeature
 from search_backend.mquery.colls import coll_window
-from search_backend.mquery.conc import translate_ops, translate_sort
+from search_backend.mquery.conc import MQueryConcordance, translate_ops, translate_sort
 from search_backend.mquery.freqs import kontext_values, translate_freq_crit
 from action.argmapping.subcorpus import (
     CreateSubcorpusArgs, CreateSubcorpusRawCQLArgs, CreateSubcorpusWithinArgs)
@@ -110,6 +110,14 @@ class MQueryOpsTest(unittest.TestCase):
             translate_ops(['aword,[lemma="pes"]', 'Xintercorp_v16_en'], self.corp)[1],
             {'op': 'filterAligned', 'corpus': 'intercorp_v16_en'})
 
+    def test_switch_aligned(self):
+        ops = translate_ops(['aword,[lemma="pes"]', 'x-intercorp_v16_en', 'p0 0 1 [word="dog"]'], self.corp)
+        self.assertEqual(ops[1], {'op': 'switchAligned', 'corpus': 'intercorp_v16_en'})
+        self.assertEqual(ops[2]['q'], '[word="dog"]')
+        conc = MQueryConcordance(self.corp, ['aword,[]', 'x-intercorp_v16_en'], ops[:2], 10)
+        self.assertTrue(conc.switches_corpus)
+        self.assertFalse(MQueryConcordance(self.corp, ['aword,[]'], ops[:1], 10).switches_corpus)
+
     def test_shuffle_seed_is_deterministic(self):
         q = ['aword,[]', 'f']
         self.assertEqual(translate_ops(q, self.corp)[1]['seed'], translate_ops(q, self.corp)[1]['seed'])
@@ -117,7 +125,7 @@ class MQueryOpsTest(unittest.TestCase):
             translate_ops(q, self.corp)[1]['seed'], translate_ops(['aword,[tag="X"]', 'f'], self.corp)[1]['seed'])
 
     def test_unsupported(self):
-        for q in (['aword,[]', 'x-intercorp_en'], ['aword,[]', 'g1'], ['aword,[]', 's*gdex'],
+        for q in (['aword,[]', 'g1'], ['aword,[]', 's*gdex'],
                   ['aword,[]', 'sword/e 0'], ['R[]'], []):
             with self.assertRaises(UnsupportedBackendFeature, msg=str(q)):
                 translate_ops(q, self.corp)
@@ -392,6 +400,29 @@ class MQueryAlignedKwicTest(unittest.TestCase):
                          ['dog', 'dogs'])
         self.assertEqual(result.Lines[0]['Align'][1]['Kwic'][0]['str'], 'Hund')
         self.assertEqual(result.Lines[1]['Align'][1]['Kwic'], [])  # (an empty cell)
+
+    def test_kwicpage_switched_main_corpus(self):
+        from kwiclib import Kwic, KwicLinesArgs
+        from search_backend.mquery.kwic import MQueryKwic
+        cs = MQueryKCorpus('ic_cs', MQueryCorpusInfo(INFO, REGISTRY), backend_id='mq')
+        en = MQueryKCorpus('ic_en', MQueryCorpusInfo(INFO, REGISTRY), backend_id='mq')
+        calls = []
+
+        class Service:
+            async def fetch_kwic_page_ext(self, conc, fromline, toline, view, aligned_corpus=None):
+                calls.append((aligned_corpus, view['attrs']))
+                return [], []
+
+        args = SimpleNamespace(create_kwicline_args=lambda **kw: KwicLinesArgs(
+            alignlist=[en], fromline=0, toline=2, attrs='word,lemma'))
+        for switched, expected in ((False, None), (True, 'ic_cs')):
+            calls.clear()
+            conc = SimpleNamespace(orig_corp=cs, switches_corpus=switched, finished=lambda: False)
+            kwic = MQueryKwic(cs, conc, {}, Service())
+            with unittest.mock.patch.object(Kwic, 'kwicpage', new=unittest.mock.AsyncMock(return_value='page')):
+                self.assertEqual(asyncio.run(kwic.kwicpage(args)), 'page')
+            # main lines (of the original corpus) + the aligned corpus not in the concordance (word only)
+            self.assertEqual(calls, [(expected, 'word,lemma'), ('ic_en', 'word')])
 
 
 if __name__ == '__main__':

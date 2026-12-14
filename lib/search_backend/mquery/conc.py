@@ -126,7 +126,10 @@ def translate_ops(q: ConcQuery, corp: MQueryKCorpus) -> List[Dict[str, Any]]:
             ans.append(dict(op='removeNested'))
         elif code == 'F':
             ans.append(dict(op='firstInStruct', struct=args))
-        elif code == 'x' and args[:1] != '-':
+        elif code == 'x' and args[:1] == '-':
+            # the aligned corpus becomes the main one (subsequent operations refer to it)
+            ans.append(dict(op='switchAligned', corpus=args[1:]))
+        elif code == 'x':
             ans.append(dict(op='swapKwicColl', coll=int(args)))
         elif code == 'X':
             # removes lines without an aligned segment in the corpus (an aligned corpus without a query)
@@ -168,6 +171,13 @@ class MQueryConcordance(AbstractConcordance):
     @property
     def ops(self) -> List[Dict[str, Any]]:
         return self._ops
+
+    @property
+    def switches_corpus(self) -> bool:
+        """
+        True if the chain makes an aligned corpus the main one (`x-` operation).
+        """
+        return any(op['op'] == 'switchAligned' for op in self._ops)
 
     @property
     def user_id(self) -> Optional[int]:

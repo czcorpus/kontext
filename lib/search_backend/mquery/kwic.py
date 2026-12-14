@@ -44,8 +44,11 @@ class MQueryKwic(FqsKwic):
         if line_args.speech_segment and self.speech_segment_has_audio(line_args.speech_segment):
             line_args.speech_segment = None  # TODO speech playback is not supported yet
         structs = line_args.structs + (',ltr' if line_args.righttoleft else '')
+        # if the chain switches the main corpus (`x-`), the lines of the original corpus
+        # are still shown in the first column (see the views calling conc.switch_aligned(corpname))
         self._prefetched, self._in_conc = await self._service.fetch_kwic_page_ext(
-            self.conc, line_args.fromline, line_args.toline, self._kwic_view_spec(line_args, structs))
+            self.conc, line_args.fromline, line_args.toline, self._kwic_view_spec(line_args, structs),
+            aligned_corpus=self.corpus.corpname if self.conc.switches_corpus else None)
         # aligned corpora - the same arguments as used by Kwic.kwicpage and Kwic.add_aligns
         al_args = args.create_kwicline_args(speech_segment=None)
         self._aligned_prefetched = {}
