@@ -32,6 +32,7 @@ from conclib.freq import dispersion_bins
 from search_backend.mquery.detail import MQueryDetailService
 from search_backend.mquery.freqs import MQueryFreqService
 from search_backend.mquery.subcorpus import creation_request
+from search_backend.mquery.keywords import keywords_lines, keywords_request
 from search_backend.mquery.wordlist import wordlist_items, wordlist_request
 
 INFO = {
@@ -305,6 +306,56 @@ class MQueryWordlistTest(unittest.TestCase):
         items = [{'value': 'the', 'freq': 650.8563842773438}, {'value': 'a', 'freq': 3.0}]
         self.assertEqual(wordlist_items(self._form(wlnums='arf'), items), [('the', 650.9), ('a', 3.0)])
         self.assertEqual(wordlist_items(self._form(wlnums='frq'), items), [('the', 650), ('a', 3)])
+
+
+class MQueryKeywordsTest(unittest.TestCase):
+
+    def setUp(self):
+        self.corp = MQueryKCorpus('susanne', MQueryCorpusInfo(INFO, REGISTRY), backend_id='mq')
+
+    @staticmethod
+    def _form(**kw):
+        from action.argmapping.keywords import KeywordsFormArgs
+        form = KeywordsFormArgs(
+            corpname='susanne', ref_corpname='susanne', wlattr='word', wlpat=' .* ', wlminfreq=3, wlmaxfreq=0,
+            include_nonwords=False, score_type='din', filter_type='logL', filter_min_value='3.84',
+            filter_max_value=None)
+        for k, v in kw.items():
+            setattr(form, k, v)
+        return form
+
+    def test_request(self):
+        subc = MQueryKSubcorpus(self.corp, SimpleNamespace(id='abc123', size=10, is_draft=False))
+        self.assertEqual(keywords_request(subc, self.corp, self._form(), 1000, True), {
+            'refCorpus': 'susanne', 'attr': 'word', 'pattern': '.*', 'minFreq': 3, 'maxFreq': 0,
+            'excludeNonWords': True, 'maxItems': 1000, 'subcorpus': 'abc123', 'scoreType': 'din',
+            'filterType': 'logL', 'filterMin': 3.84, 'filterMax': None})
+        ans = keywords_request(self.corp, subc, self._form(score_type='foo', filter_type=None), 10, True)
+        self.assertEqual(ans['refSubcorpus'], 'abc123')
+        self.assertNotIn('scoreType', ans)
+        self.assertNotIn('filterType', ans)
+        ans = keywords_request(self.corp, self.corp, self._form(include_nonwords=True), 10, False)
+        self.assertFalse(ans['excludeNonWords'])
+        self.assertNotIn('scoreType', ans)
+        self.assertNotIn('filterType', ans)
+
+    def test_unsupported(self):
+        with self.assertRaises(UnsupportedBackendFeature):
+            keywords_request(self.corp, self.corp, self._form(wlattr='doc.file'), 10, True)
+        with self.assertRaises(UnsupportedBackendFeature):
+            keywords_request(self.corp, self.corp, self._form(wlnums='arf'), 10, True)
+
+    def test_lines(self):
+        items = [
+            {'value': 'New_York-x', 'freq1': 12.0, 'freq2': 0.0, 'relFreq1': 321.6543212, 'relFreq2': 0.0,
+             'score': 322.6543212, 'logL': None, 'chi2': 35.1234567, 'din': 100.0}]
+        line = keywords_lines(items, True)[0]
+        self.assertEqual(
+            (line.item, line.query, line.frq1, line.frq2, line.rel_frq1, line.score, line.logL, line.chi2, line.din),
+            ('New York', '[term("New_York-x")]', 12, 0, 321.65432, 322.654, None, 35.123, 100.0))
+        line = keywords_lines(items, False)[0]
+        self.assertFalse(hasattr(line, 'logL'))
+        self.assertEqual(line.score, 322.654)
 
 
 if __name__ == '__main__':

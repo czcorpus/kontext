@@ -46,6 +46,7 @@ from .conc import SUPPORTED_OPS, MQueryConcordanceService
 from .detail import MQueryDetailService
 from .corpus import MQueryCorpusInfo, MQueryKCorpus, MQueryKSubcorpus
 from .freqs import MQueryFreqService
+from .keywords import MQueryKeywordsService
 from .subcorpus import MQuerySubcorpusService
 from .wordlist import MQueryWordlistService
 from .texttypes import MQueryTextTypesService
@@ -62,21 +63,6 @@ def client_conf_from_params(ident: str, params: Dict[str, str]) -> MQueryClientC
         conc_cache_ttl=params.get('conc_cache_ttl') or None)
 
 
-class _Unsupported:
-    """
-    A placeholder for a service the backend does not provide (yet).
-    Any access to the service's functions raises UnsupportedBackendFeature.
-    """
-
-    def __init__(self, name: str, backend_id: str):
-        self._name = name
-        self._backend_id = backend_id
-
-    def __getattr__(self, item):
-        raise UnsupportedBackendFeature(
-            f'Function "{self._name}" is not supported by the search backend "{self._backend_id}"')
-
-
 class MQueryBackend(SearchBackend):
 
     _capabilities = BackendCapabilities(
@@ -87,7 +73,7 @@ class MQueryBackend(SearchBackend):
         coll_measures=COLL_MEASURES,
         dispersion=True,
         wordlist=True,
-        keywords=False,
+        keywords=True,
         pquery=True,
         subcorpora=True,
         line_groups=False)
@@ -102,6 +88,7 @@ class MQueryBackend(SearchBackend):
         self._subcorpora = MQuerySubcorpusService(self._client)
         self._detail = MQueryDetailService(self._client)
         self._wordlist = MQueryWordlistService(self._client)
+        self._keywords = MQueryKeywordsService(self._client, self.get_corpus)
         self._corp_info_cache: Dict[str, Tuple[float, MQueryCorpusInfo]] = {}
 
     @property
@@ -192,4 +179,4 @@ class MQueryBackend(SearchBackend):
 
     @property
     def keywords(self) -> KeywordsService:
-        return _Unsupported('keywords', self._ident)
+        return self._keywords
