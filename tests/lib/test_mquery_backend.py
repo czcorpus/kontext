@@ -32,6 +32,7 @@ from conclib.freq import dispersion_bins
 from search_backend.mquery.detail import MQueryDetailService
 from search_backend.mquery.freqs import MQueryFreqService
 from search_backend.mquery.subcorpus import creation_request
+from search_backend.mquery.wordlist import wordlist_items, wordlist_request
 
 INFO = {
     'corpus': {
@@ -270,6 +271,40 @@ class MQueryArfTest(unittest.TestCase):
         conc = SimpleNamespace(corp=corp, ops=[{'op': 'query', 'q': '[lemma="jury"]'}])
         self.assertEqual(asyncio.run(MQueryConcordanceService(client).fetch_arf(conc)), 6.487)
         self.assertEqual(client.requests[0][2], {'ops': [{'op': 'query', 'q': '[lemma="jury"]'}]})
+
+
+class MQueryWordlistTest(unittest.TestCase):
+
+    def setUp(self):
+        self.corp = MQueryKCorpus('susanne', MQueryCorpusInfo(INFO, REGISTRY), backend_id='mq')
+
+    @staticmethod
+    def _form(**kw):
+        from action.argmapping.wordlist import WordlistFormArgs
+        form = WordlistFormArgs(corpname='susanne', wlattr='word', wlpat=' th.* ', wlminfreq=3)
+        for k, v in kw.items():
+            setattr(form, k, v)
+        return form
+
+    def test_request(self):
+        form = self._form(pfilter_words=['the'], nfilter_words=['that'], include_nonwords=False, wlnums='arf')
+        self.assertEqual(wordlist_request(self.corp, form), {
+            'attr': 'word', 'pattern': 'th.*', 'sortBy': 'arf', 'minFreq': 3, 'excludeNonWords': True,
+            'include': ['the'], 'exclude': ['that'], 'complete': True})
+        subc = MQueryKSubcorpus(self.corp, SimpleNamespace(id='abc123', size=10, is_draft=False))
+        self.assertEqual(wordlist_request(subc, self._form(include_nonwords=True))['subcorpus'], 'abc123')
+        self.assertFalse(wordlist_request(subc, self._form(include_nonwords=True))['excludeNonWords'])
+
+    def test_unsupported(self):
+        with self.assertRaises(UnsupportedBackendFeature):
+            wordlist_request(self.corp, self._form(wlattr='doc.file'))
+        with self.assertRaises(UnsupportedBackendFeature):
+            wordlist_request(self.corp, self._form(wlnums='doc sizes'))
+
+    def test_items(self):
+        items = [{'value': 'the', 'freq': 650.8563842773438}, {'value': 'a', 'freq': 3.0}]
+        self.assertEqual(wordlist_items(self._form(wlnums='arf'), items), [('the', 650.9), ('a', 3.0)])
+        self.assertEqual(wordlist_items(self._form(wlnums='frq'), items), [('the', 650), ('a', 3)])
 
 
 if __name__ == '__main__':

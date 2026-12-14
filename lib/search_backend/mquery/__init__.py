@@ -47,6 +47,7 @@ from .detail import MQueryDetailService
 from .corpus import MQueryCorpusInfo, MQueryKCorpus, MQueryKSubcorpus
 from .freqs import MQueryFreqService
 from .subcorpus import MQuerySubcorpusService
+from .wordlist import MQueryWordlistService
 from .texttypes import MQueryTextTypesService
 
 INFO_CACHE_TTL_SECS = 300
@@ -85,7 +86,7 @@ class MQueryBackend(SearchBackend):
         collocations=True,
         coll_measures=COLL_MEASURES,
         dispersion=True,
-        wordlist=False,
+        wordlist=True,
         keywords=False,
         pquery=True,
         subcorpora=True,
@@ -100,6 +101,7 @@ class MQueryBackend(SearchBackend):
         self._colls = MQueryCollService(self._client, self._conc, self.get_corpus)
         self._subcorpora = MQuerySubcorpusService(self._client)
         self._detail = MQueryDetailService(self._client)
+        self._wordlist = MQueryWordlistService(self._client)
         self._corp_info_cache: Dict[str, Tuple[float, MQueryCorpusInfo]] = {}
 
     @property
@@ -186,7 +188,7 @@ class MQueryBackend(SearchBackend):
 
     @property
     def wordlist(self) -> WordlistService:
-        return _Unsupported('wordlist', self._ident)
+        return self._wordlist
 
     @property
     def keywords(self) -> KeywordsService:
