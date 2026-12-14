@@ -19,7 +19,8 @@ from action.plugin.ctx import PluginCtx
 from sanic.request import RequestParameters
 
 from .filter import (
-    FilterFormArgs, FirstHitsFilterFormArgs, SubHitsFilterFormArgs)
+    FilterFormArgs, FirstHitsFilterFormArgs, SubHitsFilterFormArgs,
+    restore_empty_filter_form)
 from .other import (
     KwicSwitchArgs, LgroupOpArgs, LockedOpFormsArgs, SampleFormArgs,
     ShuffleFormArgs)

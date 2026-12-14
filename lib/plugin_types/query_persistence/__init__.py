@@ -24,7 +24,7 @@ from typing import (
     Union)
 
 import settings
-from action.argmapping.conc import decode_raw_query
+from action.argmapping.conc import decode_raw_query, restore_empty_filter_form
 
 if settings.get_bool('global', 'legacy_support', False):
     from legacy.concordance import upgrade_stored_record
@@ -275,6 +275,8 @@ class AbstractQueryPersistence(abc.ABC):
         """
         async def map_fn(op_id: str, data: Dict) -> ConcFormArgs:
             form_data = upgrade_stored_record(data.get('lastop_form', {}), attr_list)
+            raw_q = data.get('q') or []
+            form_data = restore_empty_filter_form(form_data, raw_q[-1] if raw_q else None)
             author_id = data.get('user_id')
             return await conc_form_args_factory(plugin_ctx, data.get('corpora', []), form_data, op_id, author_id)
 
