@@ -46,6 +46,10 @@ async def _check_task_status(amodel: UserActionModel, task_id: str) -> Optional[
             break
     if task is None: # not found but it can still be present on worker; TODO problem is, not all attrs will be preserved
         task = AsyncTaskStatus(ident=task_id, label='', status='PENDING', category='')
+    elif task.is_finished():
+        # a finished task cannot change anymore (and it does not have to be a worker task at all -
+        # e.g. search backends calculating synchronously report finished tasks)
+        return task
     found = await amodel.update_async_task_status(task)
     return task if found else None
 

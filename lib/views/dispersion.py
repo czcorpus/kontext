@@ -36,7 +36,7 @@ async def ajax_get_freq_dispersion(amodel: ConcActionModel, req: KRequest, resp:
     resolution = int(req.args.get('resolution', 100))
     if 0 < resolution <= 1000:
         amodel.search_backend.require('dispersion')
-        return amodel.search_backend.freqs.dispersion(conc, resolution)
+        return await amodel.search_backend.freqs.dispersion(conc, resolution)
     raise UserReadableException('Invalid dispersion resolution. Acceptable values [1, 1000].')
 
 
@@ -66,7 +66,7 @@ async def index(amodel: ConcActionModel, req: KRequest, response: KResponse):
         'ctfreq_form_args': CTFreqFormArgs().update(amodel.args).to_dict(),
         'text_types_data': await amodel.tt.export_with_norms(ret_nums=True),
         'dispersion_resolution': resolution,
-        'initial_data': amodel.search_backend.freqs.dispersion(conc, resolution),
+        'initial_data': await amodel.search_backend.freqs.dispersion(conc, resolution),
     }
     await amodel.export_query_forms(result)
     return result

@@ -208,6 +208,14 @@ class KwicPageArgs:
         return ans
 
 
+def aligned_only_view_args(args: KwicLinesArgs) -> KwicLinesArgs:
+    """
+    View arguments of an aligned corpus which is not part of the concordance
+    (i.e. it has no query) - only the aligned text is shown
+    """
+    return args.copy(leftctx='0', rightctx='0', attrs='word', ctxattrs='')
+
+
 class Kwic(AbstractKwic):
     """
     Manatee-based KWIC related data preparation utilities
@@ -305,8 +313,7 @@ class Kwic(AbstractKwic):
         if not args.alignlist:
             return
         al_lines = []
-        corps_with_colls = manatee.StrVector()
-        self.conc.get_aligned(corps_with_colls)
+        corps_with_colls = self._get_concordance_corpora()
         result.KWICCorps = [c for c in corps_with_colls]
         if self.corpus.corpname not in result.KWICCorps:
             result.KWICCorps = [self.corpus.corpname] + result.KWICCorps
@@ -315,25 +322,46 @@ class Kwic(AbstractKwic):
         for al_corp in args.alignlist:
             al_corpname = al_corp.get_conffile()
             if al_corpname in corps_with_colls:
-                self.conc.switch_aligned(al_corp.get_conffile())
-                al_lines.append(self.kwiclines(args, al_corpname))
+                al_lines.append(self._aligned_kwiclines(args, al_corpname, True))
             else:
-                self.conc.switch_aligned(self.conc.orig_corp.get_conffile())
-                self.conc.add_aligned(al_corp.get_conffile())
-                self.conc.switch_aligned(al_corp.get_conffile())
-                al_lines.append(
-                    self.kwiclines(args.copy(leftctx='0', rightctx='0',
-                                             attrs='word', ctxattrs=''), al_corpname)
-                )
-        # now we reset the main corpus so the provider of the "self.conc" instance
-        # is not confused by a hidden state change.
-        self.conc.switch_aligned(self.conc.orig_corp.get_conffile())
+                # an aligned corpus without a query - just the aligned text is shown
+                al_lines.append(self._aligned_kwiclines(
+                    aligned_only_view_args(args), al_corpname, False))
+        self._reset_aligned()
         # It appears that Manatee returns lists of different lengths in case some translations
         # are missing at the end of a concordance. Following block fixes this issue.
         al_lines_fixed = [fix_length(item, len(result.Lines)) for item in al_lines]
         aligns = list(zip(*al_lines_fixed))
         for i, line in enumerate(result.Lines):
             line['Align'] = aligns[i]
+
+    def _get_concordance_corpora(self) -> List[str]:
+        """
+        Return names of corpora which are part of the concordance (i.e. the main
+        corpus and aligned corpora used in the query, e.g. `within corp2: [...]`)
+        in Manatee's Concordance.get_aligned order.
+        """
+        corps_with_colls = manatee.StrVector()
+        self.conc.get_aligned(corps_with_colls)
+        return [c for c in corps_with_colls]
+
+    def _aligned_kwiclines(self, args: KwicLinesArgs, al_corpname: str, in_conc: bool):
+        """
+        Create KWIC lines of an aligned corpus. If the corpus is not part
+        of the concordance (in_conc), it is added.
+        """
+        if in_conc:
+            self.conc.switch_aligned(al_corpname)
+        else:
+            self.conc.switch_aligned(self.conc.orig_corp.get_conffile())
+            self.conc.add_aligned(al_corpname)
+            self.conc.switch_aligned(al_corpname)
+        return self.kwiclines(args, al_corpname)
+
+    def _reset_aligned(self):
+        # now we reset the main corpus so the provider of the "self.conc" instance
+        # is not confused by a hidden state change.
+        self.conc.switch_aligned(self.conc.orig_corp.get_conffile())
 
     def separate_speech_struct_from_tag(self, speech_segment, text):
         """

@@ -44,6 +44,7 @@ ConcQuery = Sequence[str]
 BACKEND_MANATEE = 'manatee'
 BACKEND_FQS = 'fqs'
 BACKEND_PANDO = 'pando'
+BACKEND_MQUERY = 'mquery'
 
 
 class UnsupportedBackendFeature(UserReadableException):
@@ -268,7 +269,7 @@ class FreqService(ABC):
         pass
 
     @abstractmethod
-    def dispersion(self, conc: 'AbstractConcordance', resolution: int) -> List['FreqDispersionBin']:
+    async def dispersion(self, conc: 'AbstractConcordance', resolution: int) -> List['FreqDispersionBin']:
         """
         Calculate distribution of concordance hits within the corpus
         (the corpus is split into 'resolution' bins of the same size)

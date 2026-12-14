@@ -37,6 +37,7 @@ Supported types:
 * manatee - the "classic" NoSketchEngine Manatee (in-process library); at most one instance
 * fqs - the Pando engine reached via the FQS HTTP server
 * pando - a single pando-server (without FQS); mostly for development
+* mquery - the MQuery server (https://github.com/czcorpus/mquery)
 
 With no such section, there is an implicit instance "manatee" (of the type manatee)
 serving all the corpora.
@@ -54,7 +55,7 @@ from typing import TYPE_CHECKING, Dict, Optional, Tuple
 import settings
 
 from .abstract import (
-    BACKEND_FQS, BACKEND_MANATEE, BACKEND_PANDO, BackendCapabilities, ConcCalcStatus, ConcordanceService,
+    BACKEND_FQS, BACKEND_MANATEE, BACKEND_MQUERY, BACKEND_PANDO, BackendCapabilities, ConcCalcStatus, ConcordanceService,
     IncompatibleBackendsError, SearchBackend, UnsupportedBackendFeature)
 
 if TYPE_CHECKING:
@@ -84,7 +85,7 @@ def _load_instances() -> Dict[str, BackendInstanceConf]:
             btype = attrs.pop('type', None)
             if not ident or not btype:
                 raise ValueError(f'Invalid search backend definition (missing id or type): {attrs}')
-            if btype not in (BACKEND_MANATEE, BACKEND_FQS, BACKEND_PANDO):
+            if btype not in (BACKEND_MANATEE, BACKEND_FQS, BACKEND_PANDO, BACKEND_MQUERY):
                 raise ValueError(f'Unknown search backend type "{btype}" (instance "{ident}")')
             if ident in ans:
                 raise ValueError(f'Duplicate search backend instance "{ident}"')
@@ -177,6 +178,10 @@ def get_backend(backend_id: str) -> SearchBackend:
     if conf.type == BACKEND_MANATEE:
         from .manatee import ManateeBackend
         backend = ManateeBackend(conf.ident)
+    elif conf.type == BACKEND_MQUERY:
+        from .mquery import MQueryBackend
+        from .mquery import client_conf_from_params as mquery_client_conf
+        backend = MQueryBackend(conf.ident, mquery_client_conf(conf.ident, conf.params))
     else:
         # imported lazily: the backend imports modules depending on this package
         from .fqs import FqsBackend, client_conf_from_params
@@ -211,7 +216,7 @@ async def require_same_backend(*corpus_ids: str) -> str:
 
 
 __all__ = [
-    'BACKEND_FQS', 'BACKEND_MANATEE', 'BACKEND_PANDO', 'BackendCapabilities', 'ConcCalcStatus',
+    'BACKEND_FQS', 'BACKEND_MANATEE', 'BACKEND_MQUERY', 'BACKEND_PANDO', 'BackendCapabilities', 'ConcCalcStatus',
     'ConcordanceService', 'IncompatibleBackendsError', 'SearchBackend', 'UnsupportedBackendFeature',
     'backend_for_corpus', 'backend_of', 'backend_id_for_corpus', 'backend_type', 'default_backend_id',
     'get_backend', 'manatee_backend_id', 'require_same_backend', 'reset',

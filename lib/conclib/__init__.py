@@ -17,7 +17,6 @@
 # Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA
 # 02110-1301, USA.
 
-import sys
 from typing import List, Tuple, Union, Optional
 from dataclasses import dataclass
 from dataclasses_json import dataclass_json
@@ -26,7 +25,7 @@ import manatee
 import plugins
 import settings
 from corplib.corpus import AbstractKCorpus
-from kwiclib.common import tokens2strclass
+from kwiclib.detail import build_detail_context, detail_context_spec, full_ref_attrs, full_ref_data
 
 from .common import KConc
 
@@ -162,84 +161,20 @@ async def get_conc_desc(
 
 
 def get_full_ref(corp, pos, translator=lambda x: x):
-    data = {}
-    refs = [(n == '#' and ('#', str(pos)) or
-             (n, corp.get_attr(n).pos2str(pos)))
-            for n in corp.get_conf('FULLREF').split(',') if n != settings.get('corpora', 'speech_segment_struct_attr')]
-    data['Refs'] = [{'name': n == '#' and translator('Token number') or corp.get_conf(f'{n}.LABEL') or n,
-                     'val': v} for n, v in refs]
-    for n, v in refs:
-        data[n.replace('.', '_')] = v
-    return data
+    skip = settings.get('corpora', 'speech_segment_struct_attr')
+    values = {n: corp.get_attr(n).pos2str(pos) for n in full_ref_attrs(corp, skip)}
+    return full_ref_data(corp, pos, values, skip, translator)
 
 
 def get_detail_context(
         corp: AbstractKCorpus, pos, hitlen=1, detail_left_ctx=40, detail_right_ctx=40, attrs=None, structs='',
         detail_ctx_incr=60):
-    data = {}
-    wrapdetail = corp.get_conf('WRAPDETAIL')
-    if wrapdetail:
-        data['wrapdetail'] = '<%s>' % wrapdetail
-        if not wrapdetail in structs.split(','):
-            data['deletewrap'] = True
-        structs = wrapdetail + ',' + structs
-    else:
-        data['wrapdetail'] = ''
-    try:
-        maxdetail = int(corp.get_conf('MAXDETAIL'))
-        if maxdetail == 0:
-            maxdetail = int(corp.get_conf('MAXCONTEXT'))
-            if maxdetail == 0:
-                maxdetail = sys.maxsize
-    except:
-        maxdetail = 0
-    if maxdetail:
-        if detail_left_ctx > maxdetail:
-            detail_left_ctx = maxdetail
-        if detail_right_ctx > maxdetail:
-            detail_right_ctx = maxdetail
-    if detail_left_ctx > pos:
-        detail_left_ctx = pos
-    query_attrs = 'word' if attrs is None else ','.join(attrs)
-
-    # we get left and right overlapping regions with kwic region to get also structures between regions
-    cr = manatee.CorpRegion(corp.unwrap(), query_attrs, structs)
-    region_left = tokens2strclass(cr.region(pos - detail_left_ctx, pos + 1))
-    region_kwic = tokens2strclass(cr.region(pos, pos + hitlen))
-    region_right = tokens2strclass(cr.region(pos + hitlen - 1, pos + hitlen + detail_right_ctx))
-    for seg in region_left + region_kwic + region_right:
-        seg['str'] = seg['str'].replace('===NONE===', '')
-
-    # here we subtract kwic region from left and right regions...
-    left_kwic_parts = tokens2strclass(cr.region(pos, pos + 1))
-    for index, lkp in enumerate(reversed(left_kwic_parts)):
-        if region_left[-1 - index]['str'].endswith(lkp['str']):
-            region_left[-1 - index]['str'] = region_left[-1 - index]['str'].rsplit(lkp['str'], 1)[0]
-
-    right_kwic_parts = tokens2strclass(cr.region(pos + hitlen - 1, pos + hitlen))
-    for index, rkp in enumerate(right_kwic_parts):
-        if region_right[index]['str'].startswith(rkp['str']):
-            region_right[index]['str'] = region_right[index]['str'].split(rkp['str'], 1)[-1]
-
-    # ...and remove empty strings
-    region_left = [v for v in region_left if v['str']]
-    region_right = [v for v in region_right if v['str']]
-
-    for seg in region_kwic:
-        if not seg['class']:
-            seg['class'] = 'coll'
-    data['content'] = region_left + region_kwic + region_right
-    refbase = [('pos', pos)]
-    if hitlen != 1:
-        refbase.append(('hitlen', hitlen))
-    data['expand_left_args'] = dict(refbase + [('detail_left_ctx', detail_left_ctx + detail_ctx_incr),
-                                               ('detail_right_ctx', detail_right_ctx)])
-    data['expand_right_args'] = dict(refbase + [('detail_left_ctx', detail_left_ctx),
-                                                ('detail_right_ctx', detail_right_ctx + detail_ctx_incr)])
-    data['righttoleft'] = corp.get_conf('RIGHTTOLEFT')
-    data['pos'] = pos
-    data['maxdetail'] = maxdetail
-    return data
+    spec = detail_context_spec(
+        corp, pos, hitlen=hitlen, detail_left_ctx=detail_left_ctx, detail_right_ctx=detail_right_ctx,
+        attrs=attrs, structs=structs)
+    cr = manatee.CorpRegion(corp.unwrap(), spec.attrs, spec.structs)
+    return build_detail_context(
+        corp, spec, [cr.region(beg, end) for beg, end in spec.regions], detail_ctx_incr=detail_ctx_incr)
 
 
 def sort_line_groups(conc: KConc, group_ids: List[int]):
