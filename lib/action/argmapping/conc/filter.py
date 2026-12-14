@@ -20,7 +20,7 @@
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 import plugins
 from action.argmapping import Args
@@ -221,16 +221,47 @@ class ContextFilterArgsConv:
 
     async def __call__(self, corpname: str, attrname: str, items: List[str], ctx: List[Any], fctxtype: str) -> FilterFormArgs:
         ff_args = await FilterFormArgs.create(plugin_ctx=self.plugin_ctx, maincorp=corpname, persist=True)
-        ff_args.maincorp = corpname
-        ff_args.pnfilter = 'p' if fctxtype in ('any', 'all') else 'n'
-        ff_args.filfpos = ctx[0]
-        ff_args.filtpos = ctx[1]
-        ff_args.filfl = 'f' if ctx[2] > 0 else 'l'
-        ff_args.inclkwic = False
-        ff_args.default_attr = self.args.data.curr_default_attr_values[corpname]
-        ff_args.query_type = 'advanced'
-        ff_args.query = self._convert_query(attrname, items, fctxtype)
+        ff_args.data.maincorp = corpname
+        # upper-case = KWIC excluded (matches the raw 'P'/'N' ops generated in set_first_query)
+        ff_args.data.pnfilter = 'P' if fctxtype in ('any', 'all') else 'N'
+        ff_args.data.filfpos = str(ctx[0])
+        ff_args.data.filtpos = str(ctx[1])
+        ff_args.data.filfl = 'f' if ctx[2] > 0 else 'l'
+        ff_args.data.inclkwic = False
+        ff_args.data.qmcase = True
+        ff_args.data.default_attr = self.args.data.curr_default_attr_values[corpname]
+        ff_args.data.query_type = 'advanced'
+        ff_args.data.query = self._convert_query(attrname, items, fctxtype)
         return ff_args
+
+
+def restore_empty_filter_form(form_data: Dict[str, Any], raw_op: Optional[str]) -> Dict[str, Any]:
+    """
+    Filters auto-generated from the query form context (required collocates) used to be
+    stored with default (i.e. empty) form values (bug in ContextFilterArgsConv). Such
+    records cannot be replayed. Here we restore the form values from the raw stored
+    operation (e.g. 'P-5 5 1 [lemma="foo"]').
+    """
+    if form_data.get('form_type') != 'filter' or form_data.get('query') or not raw_op:
+        return form_data
+    try:
+        restored = FilterFormArgs(None, form_data.get('maincorp', ''), persist=False).from_raw_query(
+            raw_op, form_data.get('maincorp', '')).data
+    except ValueError:
+        return form_data
+    return {
+        **form_data,
+        'query_type': restored.query_type,
+        'query': restored.query,
+        'pnfilter': restored.pnfilter,
+        'inclkwic': restored.inclkwic,
+        'filfl': restored.filfl,
+        'filfpos': restored.filfpos,
+        'filtpos': restored.filtpos,
+        'filfpos_unit': restored.filfpos_unit or '',
+        'filtpos_unit': restored.filtpos_unit or '',
+        'qmcase': True,
+    }
 
 
 class QuickFilterArgsConv:
