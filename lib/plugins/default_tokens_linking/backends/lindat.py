@@ -22,7 +22,7 @@ from hashlib import md5
 from typing import Any, List, Tuple
 
 import aiohttp
-import conclib
+from search_backend import backend_of
 import ujson as json
 from action.plugin.ctx import AbstractCorpusPluginCtx
 from plugin_types.general_storage import KeyValueStorage
@@ -78,7 +78,7 @@ class AwesomeAlignerBackend(AbstractBackend):
         clicked_word_idx = None
         for corp_id, tok_range in token_ranges.items():
             corp = await plugin_ctx.corpus_factory.get_corpus(corp_id)
-            data = conclib.get_detail_context(
+            data = await backend_of(corp).detail.detail_context(
                 corp=corp, pos=tok_range[0], attrs=self.required_attrs(), structs='', hitlen=token_length,
                 detail_left_ctx=0, detail_right_ctx=tok_range[1] - tok_range[0])
             tokens[corp_id] = data.get('content', [])

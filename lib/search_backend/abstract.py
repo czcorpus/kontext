@@ -318,6 +318,17 @@ class DetailService(ABC):
         pass
 
     @abstractmethod
+    async def token_attrs(
+            self, corp: 'AbstractKCorpus', pos: int, num_tokens: int, attrs: Sequence[str]) -> Dict[str, str]:
+        """
+        Get values of attributes of tokens [pos, pos + num_tokens). For a positional
+        attribute, the value is a space-separated list of values of all the tokens.
+        For a structural attribute (struct.attr), the value is the value of the structure
+        at the position pos.
+        """
+        pass
+
+    @abstractmethod
     async def matching_structattr(
             self, corp: 'AbstractKCorpus', struct: str, attr: str, val: str,
             search_attr: str) -> Tuple[List[str], int, int]:

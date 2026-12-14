@@ -24,7 +24,7 @@ import aiohttp
 import ujson as json
 from plugins.common.http import HTTPApiLogin, HTTPRequester, HTTPUnauthorized
 
-import conclib
+from search_backend import backend_of
 from action.plugin.ctx import AbstractCorpusPluginCtx
 from .abstract import AbstractBackend
 
@@ -93,7 +93,7 @@ class TreqV1Backend(AbstractBackend):
         clicked_word = None
         for corp_id, tok_range in token_ranges.items():
             corp = await plugin_ctx.corpus_factory.get_corpus(corp_id)
-            data = conclib.get_detail_context(
+            data = await backend_of(corp).detail.detail_context(
                 corp=corp, pos=tok_range[0], attrs=self.required_attrs(), structs='', hitlen=token_length,
                 detail_left_ctx=0, detail_right_ctx=tok_range[1] - tok_range[0])
             tokens[corp_id] = data.get('content', [])

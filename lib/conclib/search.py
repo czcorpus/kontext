@@ -253,6 +253,8 @@ async def get_conc(
     else:
         worker = GeneralWorker()
         if isinstance(conc, InitialConc):
+            # nothing (usable) in the cache - the concordance is calculated from the query (q[0])
+            calc_from = 1
             # use asynchronous conc. calculation and (if possible) show 1st page once it's available
             if asnc and len(q) == 1:
                 conc = await _get_streamed_bg_conc(
@@ -262,12 +264,13 @@ async def get_conc(
             else:
                 conc = await _get_sync_conc_no_worker(
                     worker=worker, corp=corp, q=q, cutoff=cutoff)
-        # save additional concordance actions to cache (e.g. sample)
+        # apply (and save to cache) the remaining operations (e.g. sample); note that a concordance
+        # loaded from the cache already contains q[:calc_from] so they must not be applied again
         await perform_tail_ops(
             worker=worker,
             corp=corp,
             base_conc=conc,
-            calc_from=1,
+            calc_from=calc_from,
             q=q,
             cutoff=cutoff)
 
