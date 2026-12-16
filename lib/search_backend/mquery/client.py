@@ -22,13 +22,18 @@ An HTTP client of the MQuery server (https://github.com/czcorpus/mquery).
 
 import asyncio
 import json
+import logging
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
 import aiohttp
+from action.errors import UserReadableException
 from conclib.errors import ConcordanceQuerySyntaxError
 
 CONC_CACHE_HEADER = 'MQuery-Conc-Cache'
+
+SUBC_AUX_DATA_ERROR_CODE = 'subcAuxDataError'
+"""An error code used by MQuery in case a preparation of subcorpus auxiliary data failed"""
 
 
 class MQueryError(Exception):
@@ -55,6 +60,19 @@ class MQueryQueryError(MQueryError, ConcordanceQuerySyntaxError):
     it to the user as any other query syntax error
     """
     pass
+
+
+class MQuerySubcAuxDataError(MQueryError, UserReadableException):
+    """
+    MQuery failed to prepare auxiliary data of a subcorpus. Some calculations require
+    such data (e.g. sizes of text types within the subcorpus in case of text types
+    frequencies) and MQuery creates them on demand - i.e. there is no need
+    to trigger the calculation from KonText.
+    """
+
+    def __init__(self, message: str, status: int = 500, payload: Optional[Dict[str, Any]] = None):
+        super().__init__(message, status, payload)
+        self.code = status  # (UserReadableException uses 400 by default)
 
 
 @dataclass
@@ -103,6 +121,12 @@ class MQueryClient:
         if resp.status >= 400:
             payload = payload if isinstance(payload, dict) else {}
             msg = payload.get('error') or text
+            if payload.get('code') == SUBC_AUX_DATA_ERROR_CODE:
+                # (user-readable errors are not logged by the action controller)
+                logging.getLogger(__name__).error(f'MQuery error ({resp.status}) at {resp.url}: {msg}')
+                raise MQuerySubcAuxDataError(
+                    'Failed to prepare subcorpus data required by the calculation. Please try again later.',
+                    resp.status, payload)
             if resp.status in (400, 422) or payload.get('opIndex') is not None:
                 raise MQueryQueryError(str(msg), resp.status, payload)
             raise MQueryError(f'MQuery error ({resp.status}): {msg}', resp.status, payload)
