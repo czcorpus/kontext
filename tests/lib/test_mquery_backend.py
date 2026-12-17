@@ -20,6 +20,8 @@ from types import SimpleNamespace
 import plugins  # noqa: F401 (the same import order as in the app prevents a circular import)
 
 from search_backend.abstract import UnsupportedBackendFeature
+from search_backend.mquery.client import (
+    MQueryClient, MQueryError, MQueryQueryError, MQuerySubcAuxDataError)
 from search_backend.mquery.colls import coll_window
 from search_backend.mquery.conc import MQueryConcordance, translate_ops, translate_sort
 from search_backend.mquery.freqs import kontext_values, translate_freq_crit
@@ -213,6 +215,31 @@ class _FakeClient:
     async def post(self, path, corpus_id, body):
         self.requests.append((path, corpus_id, body))
         return self.answer
+
+
+class MQueryClientErrorsTest(unittest.TestCase):
+
+    @staticmethod
+    def _process(status, body):
+        async def text():
+            return body
+        return asyncio.run(MQueryClient._process(
+            SimpleNamespace(status=status, text=text, url='http://localhost/freqs-ml/susanne')))
+
+    def test_subc_aux_data_error(self):
+        with self.assertLogs('search_backend.mquery.client', 'ERROR'):
+            with self.assertRaises(MQuerySubcAuxDataError) as cm:
+                self._process(500, '{"error": "failed to prepare data", "code": "subcAuxDataError"}')
+        self.assertIsInstance(cm.exception, UserReadableException)
+        self.assertEqual((cm.exception.code, cm.exception.status), (500, 500))
+        self.assertIn('Failed to prepare subcorpus data', str(cm.exception))
+
+    def test_other_errors(self):
+        with self.assertRaises(MQueryError) as cm:
+            self._process(500, '{"error": "FileAccessError", "code": 500}')
+        self.assertNotIsInstance(cm.exception, UserReadableException)
+        with self.assertRaises(MQueryQueryError):
+            self._process(400, '{"error": "syntax error", "code": "querySyntax", "opIndex": 0}')
 
 
 class MQueryDetailTest(unittest.TestCase):
