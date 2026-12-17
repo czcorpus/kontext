@@ -550,6 +550,44 @@ class MQueryAsyncConcTest(unittest.TestCase):
         self.assertTrue(status.finished)
         self.assertEqual([r[0] for r in client.requests], ['/term-frequency'])
 
+    def _stored_size(self, answers, q):
+        client = _RoutingFakeClient(answers)
+        size = asyncio.run(MQueryConcordanceService(client).get_stored_size(self.corp, q, 0))
+        return size, [r[0] for r in client.requests]
+
+    def test_stored_size_does_not_wait_for_running_calc(self):
+        for curr_size in (0, 1000):
+            size, paths = self._stored_size(
+                {'/conc-calc-status': {'finished': False, 'concSize': curr_size, 'fullSize': curr_size}}, self.Q)
+            self.assertEqual(size, (curr_size, curr_size))
+            self.assertEqual(paths, ['/conc-calc-status'])
+
+    def test_stored_size_of_chain_with_running_base(self):
+        size, paths = self._stored_size(
+            {'/conc-calc-status': {'finished': False, 'concSize': 1000, 'fullSize': 1000}}, self.Q + ['D'])
+        self.assertEqual(size, (None, None))
+        self.assertEqual(paths, ['/conc-calc-status'])
+
+    def test_stored_size_finished_calc(self):
+        answers = {
+            '/conc-calc-status': {'finished': True, 'concSize': 1000, 'fullSize': 1000},
+            '/concordance': {'concSize': 70, 'lines': []}}
+        self.assertEqual(self._stored_size(answers, self.Q), ((1000, 1000), ['/conc-calc-status']))
+        self.assertEqual(
+            self._stored_size(answers, self.Q + ['D']), ((70, 70), ['/conc-calc-status', '/concordance']))
+
+    def test_stored_size_failed_calc(self):
+        size, paths = self._stored_size(
+            {'/conc-calc-status': {'finished': True, 'concSize': 0, 'fullSize': 0, 'error': 'time limit'}}, self.Q)
+        self.assertEqual(size, (None, None))
+        self.assertEqual(paths, ['/conc-calc-status'])
+
+    def test_stored_size_no_async_calc(self):
+        size, paths = self._stored_size(
+            {'/conc-calc-status': _no_async_calc(), '/concordance': {'concSize': 31, 'lines': []}}, self.Q)
+        self.assertEqual(size, (31, 31))
+        self.assertEqual(paths, ['/conc-calc-status', '/concordance'])
+
     def test_kwic_page_of_unfinished_conc(self):
         view = dict(left='-5', right='5', attrs='word', ctxattrs='word', structs='', refs='')
         for finished in (False, True):
