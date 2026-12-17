@@ -612,6 +612,57 @@ export function init({
         </layoutViews.ModalOverlay>
     );
 
+    // ------------------------- <ConcSkeleton /> ------------------------------
+
+    /**
+     * Widths (in em) of fake text chunks. The values are fixed (i.e. not random)
+     * so the lines look the same no matter how many times they are rendered.
+     */
+    const skeletonLines:Array<{ref:number; lc:Array<number>; kw:number; rc:Array<number>}> = [
+        {ref: 6, lc: [4, 7, 3, 6], kw: 2.4, rc: [3, 8, 5, 7]},
+        {ref: 6, lc: [6, 3, 5], kw: 2.4, rc: [7, 4, 9]},
+        {ref: 6, lc: [3, 8, 4, 7, 2], kw: 2.8, rc: [2, 6, 8, 4]},
+        {ref: 6, lc: [5, 4, 8], kw: 2.4, rc: [5, 9, 3]},
+        {ref: 8, lc: [7, 2, 6, 5], kw: 3.2, rc: [8, 3, 6, 7]},
+        {ref: 8, lc: [4, 9, 3], kw: 2.4, rc: [4, 7]},
+        {ref: 8, lc: [2, 6, 7, 4], kw: 2.8, rc: [6, 2, 8, 5]},
+        {ref: 5, lc: [8, 5], kw: 2.4, rc: [3, 5, 4, 6]},
+        {ref: 5, lc: [5, 3, 9, 6], kw: 2.4, rc: [9, 4, 2]},
+        {ref: 5, lc: [6, 7, 2, 4], kw: 3.2, rc: [5, 6, 7, 3]}
+    ];
+
+    const numSkeletonLines = 20;
+
+    const ConcSkeleton:React.FC = React.memo(() => {
+
+        const renderBars = (widths:Array<number>) => List.map(
+            (width, i) => <span key={i} className="bar" style={{width: `${width}em`}} />,
+            widths
+        );
+
+        return (
+            <S.ConcSkeleton aria-hidden="true">
+                {List.map(
+                    (_, i) => {
+                        const line = skeletonLines[i % skeletonLines.length];
+                        return (
+                            <div key={i} className="row" style={{animationDelay: `${i * 0.08}s`}}>
+                                <div className="refs">
+                                    <span className="bar checkbox" />
+                                    {renderBars([line.ref])}
+                                </div>
+                                <div className="lc">{renderBars(line.lc)}</div>
+                                <div className="kw">{renderBars([line.kw])}</div>
+                                <div className="rc">{renderBars(line.rc)}</div>
+                            </div>
+                        );
+                    },
+                    List.repeat(i => i, numSkeletonLines)
+                )}
+            </S.ConcSkeleton>
+        );
+    });
+
     // ------------------------- <WaitingForConc /> ----------------------------
 
     const WaitingForConc:React.FC<{
@@ -621,7 +672,7 @@ export function init({
 
     }> = (props) => {
         return (
-            <S.WaitingForConc>
+            <S.WaitingForConc className="with-skeleton">
                 {props.treatAsSlowQuery ?
                     <div className="cqlizer-note">
                         <div className="messages">
@@ -658,13 +709,13 @@ export function init({
                     </div> :
                     <div className="loader">
                         <p>{he.translate('concview__waiting_for_data')}</p>
-                        <p><layoutViews.AjaxLoaderImage /></p>
                         <p className="timer">
                             ({he.translate('concview__waiting_elapsed_time')}:{'\u00a0'}
                             <span className="counter">{secs2ms(props.busyWaitSecs)}</span>)
                         </p>
                     </div>
                 }
+                <ConcSkeleton />
             </S.WaitingForConc>
         );
     }
