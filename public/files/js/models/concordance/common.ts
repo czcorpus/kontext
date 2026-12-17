@@ -702,3 +702,21 @@ export interface HighlightInfo {
     isBusy:boolean;
     comment?:string;
 }
+
+
+/**
+ * Test whether a displayed page of a concordance which is being calculated
+ * should be loaded again. This is the case if the page was loaded before all of
+ * its lines were available. To avoid repeated loading, we wait until the whole
+ * page is available or until the calculation finishes.
+ */
+export function isPageReloadNeeded(
+    numDisplayedLines:number,
+    currentPage:number,
+    pageSize:number,
+    concSize:number,
+    finished:boolean
+):boolean {
+    const numAvailable = Math.max(0, Math.min(pageSize, concSize - (currentPage - 1) * pageSize));
+    return numDisplayedLines < numAvailable && (finished || numAvailable === pageSize);
+}

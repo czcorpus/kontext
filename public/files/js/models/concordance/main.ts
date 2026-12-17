@@ -32,7 +32,7 @@ import { CorpColumn, ViewConfiguration, AjaxConcResponse,
     ServerPagination, ServerLineData, LineGroupId, attachColorsToIds,
     mapIdToIdWithColors, Line, TextChunk, PaginationActions, ConcViewMode,
     HighlightWords, ConcQueryResponse, KWICSection,
-    detectNonUniqueKWICs} from './common.js';
+    detectNonUniqueKWICs, isPageReloadNeeded} from './common.js';
 import { Actions, ConcGroupChangePayload,
     PublishLineSelectionPayload } from './actions.js';
 import { Actions as MainMenuActions } from '../mainMenu/actions.js';
@@ -237,6 +237,17 @@ export class ConcordanceModel extends StatefulModel<ConcordanceModelState> {
      */
     private busyTimer:Subscription;
 
+    /**
+     * The last known status of an asynchronous calculation
+     */
+    private asyncCalcStatus:{concSize:number; availPages:number; finished:boolean}|null;
+
+    /**
+     * True if a page of an unfinished concordance is being loaded
+     * as a reaction to the calculation progress.
+     */
+    private asyncPageLoading:boolean;
+
     private readonly runBusyTimer:(currTimer:Subscription)=>Subscription;
 
     constructor(
@@ -326,6 +337,8 @@ export class ConcordanceModel extends StatefulModel<ConcordanceModelState> {
                 }
             );
         };
+        this.asyncCalcStatus = null;
+        this.asyncPageLoading = false;
         this.busyTimer = lineViewProps.Unfinished ? this.runBusyTimer(this.busyTimer) : null;
 
         this.addActionHandler(
@@ -546,25 +559,23 @@ export class ConcordanceModel extends StatefulModel<ConcordanceModelState> {
             Actions.AsyncCalculationUpdated,
             action => {
                 const prevConcSize = this.state.concSize;
+                this.asyncCalcStatus = {
+                    concSize: action.payload.concsize,
+                    availPages: action.payload.availPages,
+                    finished: action.payload.finished
+                };
                 this.changeState(state => {
-                    state.unfinishedCalculation = !action.payload.finished;
-                    state.concSize = action.payload.concsize;
-                    state.pagination.lastPage = action.payload.availPages;
+                    this.applyAsyncCalcStatus(state);
                 });
                 if (this.state.concSize > 0) {
                     if (prevConcSize === 0) {
-                        this.changePage('customPage', 1).subscribe({
-                            next: () => {
-                                this.busyTimer = this.stopBusyTimer(this.busyTimer);
-                            },
-                            error: (err) => {
-                                this.busyTimer = this.stopBusyTimer(this.busyTimer);
-                                this.layoutModel.showMessage('error', err);
-                            }
-                        });
+                        this.loadAsyncCalcPage(1);
 
                     } else {
-                        this.busyTimer = this.stopBusyTimer(this.busyTimer);
+                        if (!this.asyncPageLoading) {
+                            this.busyTimer = this.stopBusyTimer(this.busyTimer);
+                        }
+                        this.reloadIncompletePage();
                     }
                     if (action.payload.finished) {
                         Dict.forEach(
@@ -1124,6 +1135,77 @@ export class ConcordanceModel extends StatefulModel<ConcordanceModelState> {
             subs.unsubscribe();
         }
         return null;
+    }
+
+    private applyAsyncCalcStatus(state:ConcordanceModelState):void {
+        state.unfinishedCalculation = !this.asyncCalcStatus.finished;
+        state.concSize = this.asyncCalcStatus.concSize;
+        state.pagination.lastPage = this.asyncCalcStatus.availPages;
+    }
+
+    /**
+     * Load the current page again in case it was loaded before all
+     * of its lines were calculated.
+     */
+    private reloadIncompletePage():void {
+        if (!this.asyncPageLoading && isPageReloadNeeded(
+                List.size(this.state.lines),
+                this.state.currentPage,
+                this.layoutModel.getConf<number>('ItemsPerPage'),
+                this.asyncCalcStatus.concSize,
+                this.asyncCalcStatus.finished)) {
+            this.loadAsyncCalcPage(this.state.currentPage);
+        }
+    }
+
+    /**
+     * Load a page of a concordance which is being (or just has been) calculated.
+     */
+    private loadAsyncCalcPage(pageNum:number):void {
+        const initialStatus = this.asyncCalcStatus;
+        const selections = pipe(
+            this.state.lines,
+            List.filter(line => line.lineGroup !== undefined),
+            List.map(line => tuple(line.languages[0].tokenNumber, line.lineGroup))
+        );
+        this.asyncPageLoading = true;
+        this.changePage('customPage', pageNum).subscribe({
+            next: () => {
+                this.changeState(state => {
+                    // the response may be older than the last known status
+                    this.applyAsyncCalcStatus(state);
+                    List.forEach(
+                        ([tokenNum, lineGroup]) => {
+                            const line = List.find(
+                                x => x.languages[0].tokenNumber === tokenNum, state.lines);
+                            if (line && line.lineGroup === undefined) {
+                                line.lineGroup = lineGroup;
+                            }
+                        },
+                        selections
+                    );
+                });
+                Dict.forEach(
+                    (_, kcAttr) => {
+                        this.reloadAlignedHighlights(kcAttr, false);
+                    },
+                    this.state.highlightWordsStore
+                );
+            },
+            error: err => {
+                this.asyncPageLoading = false;
+                this.busyTimer = this.stopBusyTimer(this.busyTimer);
+                this.layoutModel.showMessage('error', err);
+            },
+            complete: () => {
+                this.asyncPageLoading = false;
+                this.busyTimer = this.stopBusyTimer(this.busyTimer);
+                if (this.asyncCalcStatus !== initialStatus) {
+                    // the status has changed during the loading
+                    this.reloadIncompletePage();
+                }
+            }
+        });
     }
 
     private applyLineSelections(data:PublishLineSelectionPayload):void {
