@@ -18,7 +18,7 @@
  * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA  02110-1301, USA.
  */
 
-import { styled } from 'styled-components';
+import { keyframes, styled } from 'styled-components';
 import * as theme from '../../theme/default/index.js';
 
 // ----------- <ConcordanceDashboard /> -----------------------
@@ -320,13 +320,12 @@ export const WaitingForConc = styled.div`
 
     margin: 5em;
 
+    &.with-skeleton {
+        margin: 1.5em 0;
+    }
+
     .loader {
         text-align: center;
-
-        img {
-            display: inline-block;
-            margin: 2em;
-        }
 
         .counter {
             color: ${theme.colorLogoPink};
@@ -390,6 +389,88 @@ export const WaitingForConc = styled.div`
                 max-width: 25em;
             }
         }
+    }
+`;
+
+// ---------------- <ConcSkeleton /> ----------------------
+
+const skeletonPulse = keyframes`
+    0%, 100% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.35;
+    }
+`;
+
+export const ConcSkeleton = styled.div`
+
+    margin-top: 2em;
+    overflow: hidden;
+
+    .row {
+        display: grid;
+        grid-template-columns: 14em minmax(0, 1fr) 5em minmax(0, 1fr);
+        align-items: center;
+        height: 1.6em;
+
+        ${theme.mediaPhone} {
+            grid-template-columns: minmax(0, 1fr) 5em minmax(0, 1fr);
+        }
+    }
+
+    .row:nth-child(2n) {
+        background-color: ${theme.colorTableEvenBg};
+    }
+
+    .refs, .lc, .kw, .rc {
+        display: flex;
+        align-items: center;
+        gap: 0.4em;
+        overflow: hidden;
+        animation: ${skeletonPulse} 1.8s ease-in-out infinite;
+        animation-delay: inherit;
+
+        @media (prefers-reduced-motion: reduce) {
+            animation: none;
+        }
+    }
+
+    .refs {
+        padding-left: 1em;
+
+        ${theme.mediaPhone} {
+            display: none;
+        }
+    }
+
+    .lc {
+        justify-content: flex-end;
+    }
+
+    .kw {
+        justify-content: center;
+    }
+
+    .bar {
+        flex-shrink: 0;
+        height: 0.8em;
+        border-radius: ${theme.borderRadiusDefault};
+        background-color: ${theme.colorLightGrey};
+    }
+
+    .refs .checkbox {
+        width: 0.8em;
+        margin-right: 0.8em;
+        border-radius: 2px;
+    }
+
+    .refs .bar:not(.checkbox) {
+        background-color: color-mix(in srgb, ${theme.colorLogoBlue} 35%, white);
+    }
+
+    .kw .bar {
+        background-color: color-mix(in srgb, ${theme.colorLogoPink} 35%, white);
     }
 `;
 
