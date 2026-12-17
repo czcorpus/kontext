@@ -366,8 +366,20 @@ class MQueryConcordanceService(ConcordanceService):
             arf=round(arf, 2) if arf is not None else None)
 
     async def get_stored_size(self, corp, q, cutoff):
+        # note: this is called when rendering a result page, i.e. it must not wait for a running
+        # asynchronous calculation (MQuery holds any non-async request until the calculation finishes)
         try:
-            size = await self.fetch_size(corp, translate_ops(q, corp))
+            ops = translate_ops(q, corp)
+            status = await self.fetch_calc_status(corp, ops[:1])
+            if status is not None:
+                if status.get('error'):
+                    return None, None
+                if len(ops) == 1:
+                    size = int(status.get('concSize', 0))
+                    return size, int(status.get('fullSize', size))
+                if not status.get('finished', True):
+                    return None, None
+            size = await self.fetch_size(corp, ops)
         except (UnsupportedBackendFeature, MQueryError) as ex:
             logging.getLogger(__name__).warning(f'Failed to get size of concordance {q}: {ex}')
             return None, None
