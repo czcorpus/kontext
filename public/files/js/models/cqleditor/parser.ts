@@ -26,6 +26,39 @@ import { ParsedAttr, ParsedPQItem, RuleCharMap } from './rules.js';
 
 export type { ParsedAttr, ParsedPQItem } from './rules.js';
 
+let currQueryLanguage:Kontext.QueryLanguage = 'manatee-cql';
+
+/**
+ * Set the query language of the current corpus (all the corpora involved
+ * in a page are served by the same search backend). For 'pando-cql',
+ * the parser accepts Pando CQL extensions.
+ */
+export function setQueryLanguage(lang:Kontext.QueryLanguage|undefined):void {
+    currQueryLanguage = lang || 'manatee-cql';
+}
+
+export function isPandoQueryLanguage():boolean {
+    return currQueryLanguage === 'pando-cql';
+}
+
+/**
+ * Parser options (except for startRule and tracer) for the current query language
+ */
+export function getParserOptions():{pando:boolean} {
+    return {pando: isPandoQueryLanguage()};
+}
+
+/**
+ * Create a "within" clause restricting a query to structures with an attribute
+ * matching a value (the value is used as it is, i.e. as a regular expression)
+ * in the current query language.
+ */
+export function structAttrWithin(struct:string, attr:string, value:string):string {
+    return isPandoQueryLanguage() ?
+        `within ${struct}_${attr}="${value}"` :
+        `within <${struct} ${attr}="${value}" />`;
+}
+
 export function emptyAST():AST {
     return {withinOrContainingList: [], sequence: []};
 }
@@ -168,6 +201,7 @@ function _highlightSyntax({
     let ast:AST = emptyAST();
     try {
         ast = parseQuery(query, {
+            ...getParserOptions(),
             startRule: applyRules[0],
             tracer: {
                 trace: (v) => {

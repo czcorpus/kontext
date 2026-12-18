@@ -101,6 +101,9 @@ class PandoClientConf:
 
     jwt_ttl_secs: int = 300
 
+    query_language: str = 'pando-cql'
+    """The language (Pando's dialect) of queries sent to Pando"""
+
 
 class PandoClient:
     """

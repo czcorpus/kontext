@@ -697,6 +697,15 @@
                                                 <a:documentation>MQuery: store calculated concordances for the given time (e.g. 10m)</a:documentation>
                                             </attribute>
                                         </optional>
+                                        <optional>
+                                            <attribute name="query_language">
+                                                <a:documentation>Types fqs, pando: the language queries are read in (default: pando-cql). KonText writes generated query parts (text types, filters) in it.</a:documentation>
+                                                <choice>
+                                                    <value>pando-cql</value>
+                                                    <value>manatee-cql</value>
+                                                </choice>
+                                            </attribute>
+                                        </optional>
                                         <empty />
                                     </element>
                                 </zeroOrMore>

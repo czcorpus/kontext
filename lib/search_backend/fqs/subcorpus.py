@@ -36,30 +36,15 @@ Translation:
 - raw CQL => MANATEE [] <cql>
 """
 
-import re
 from typing import Any, Dict, List, Optional, Tuple
 
 from action.errors import UserReadableException
-from texttypes.model import StructAttr
 
 from ..abstract import SubcorpusService, UnsupportedBackendFeature
+from ..query_lang import pando_text_type_conds, quote_pattern
 from .client import PandoClient, PandoQueryError
 
 SUBC_MODE = 'use'
-
-_PATTERN_SPECIAL = re.compile(r'[\\.^$|?*+()\[\]{}]')
-
-
-def literal_pattern(value: str) -> str:
-    """
-    A Pando (full-match) pattern matching just the provided value
-    """
-    return _PATTERN_SPECIAL.sub(r'\\\g<0>', value)
-
-
-def quote_pattern(pattern: str) -> str:
-    # Pando takes a quoted pattern's raw text, only the quote character must be escaped
-    return '"{}"'.format(pattern.replace('"', '\\"'))
 
 
 def _region_filter(struct: str, conds: List[Tuple[str, str, str]]) -> str:
@@ -83,19 +68,8 @@ def text_types_definition(text_types: Dict[str, Any]) -> Optional[str]:
     for the Manatee variant). Returns None for an empty selection.
     """
     structs: Dict[str, List[Tuple[str, str, str]]] = {}
-    for key, values in text_types.items():
-        sa = StructAttr.get(key)
-        op = '!=' if sa.exclude else '='
-        if isinstance(values, list):
-            values = [str(v) for v in values]
-            if len(values) == 0:
-                continue
-            pattern = '|'.join(literal_pattern(v) for v in values)
-        elif isinstance(values, dict) and 'regexp' in values:
-            pattern = values['regexp']
-        else:
-            pattern = literal_pattern(str(values))
-        structs.setdefault(sa.struct, []).append((sa.attr, op, pattern))
+    for struct, attr, op, pattern in pando_text_type_conds(text_types):
+        structs.setdefault(struct, []).append((attr, op, pattern))
     if len(structs) == 0:
         return None
     return _intersection([_region_filter(struct, conds) for struct, conds in structs.items()])

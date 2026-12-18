@@ -8,10 +8,16 @@
  *
  * Lists of upper/lower-case letters are taken from http://unicode.org/
  *
+ * Pando CQL extensions (dependency relations, named tokens, "::" filters,
+ * a leading language name) are accepted only with the parser option
+ * {pando: true} (corpora whose search backend reads pando-cql).
+ * See e.g. https://github.com/ufal/pando (wiki/PANDO-CQL-Reference.md).
+ *
  */
 
 Query =
-    s:Sequence (_ BINAND _ GlobPart)? w:(_ WithinOrContaining)* {
+    PandoForeignQuery
+    / PandoLangPrefix? s:Sequence (_ BINAND _ GlobPart)? w:(_ WithinOrContaining)* (_ PandoGlobPart)? {
         return {
             withinOrContainingList: w.map(item => item[1]),
             sequence: s
@@ -19,7 +25,7 @@ Query =
     }
 
 WithinOrContaining =
-    NOT? w:(KW_WITHIN / KW_CONTAINING) _ wp:WithinContainingPart {
+    (NOT / PandoNot)? w:(KW_WITHIN / KW_CONTAINING) _ wp:WithinContainingPart {
         return {
             containsWithin: w == 'within',
             attrs: wp
@@ -47,6 +53,11 @@ WithinContainingPart =
             aligned: true
         }
     }
+    / &{ return options.pando; } PandoWithinRegion {
+        return {
+            pandoRegion: true
+        }
+    }
 
 Structure =
     an:AttName _ avList:AttValList? {
@@ -60,7 +71,7 @@ NumberedPosition =
     NUMBER COLON OnePosition {}
 
 Position =
-    OnePosition / NumberedPosition {}
+    PandoNamedPosition {} / OnePosition / NumberedPosition {}
 
 OnePosition =
     LBRACKET _ AttValList? _ RBRACKET {}
@@ -95,8 +106,8 @@ Sequence =
     }
 
 Seq =
-    NOT? r1:Repetition rList:(_ Repetition)* {
-        return [r1].concat(rList.map(v => v[1]))
+    NOT? r1:Repetition rList:(_ PandoDepRelation Repetition / _ Repetition)* {
+        return [r1].concat(rList.map(v => v[v.length - 1]))
     }
 
 Repetition =
@@ -170,6 +181,14 @@ AttVal =
     / KW_CCOLL LPAREN _ NUMBER COMMA NUMBER COMMA al:AttValList _ RPAREN {
         return al
     }
+    / &{ return options.pando; } a:AttName SLASH ATTR_CHARS _ (NOT)? _ EQ _ v:RegExp {
+        return {
+            attName: a,
+            attValue: v
+        }
+    }
+    / &{ return options.pando; } PandoRelRestriction {}
+    / &{ return options.pando; } PandoCountRestriction {}
 
 WithinNumber =
     NUMBER {}
@@ -187,6 +206,67 @@ AttName =
     ASCII_LETTERS {
         return text();
     } /* this alternatives are here just to keep non terminal AttrName relevant */
+
+// -------------------- Pando CQL extensions --------------------------
+// (all the rules are enabled only by the parser option "pando")
+
+// A query naming its language as the first word; Pando takes the word off.
+// Languages other than PANDO and MANATEE are not validated here.
+PandoForeignQuery =
+    &{ return options.pando; } LANG_FOREIGN &[ \t\n\r] _ ANY_TEXT {
+        return {
+            withinOrContainingList: [],
+            sequence: [],
+            foreignLanguage: true
+        }
+    }
+
+PandoLangPrefix =
+    &{ return options.pando; } LANG_PREFIX &[ \t\n\r] _ {}
+
+PandoNot =
+    &{ return options.pando; } KW_NOT &[ \t\n\r] _ {}
+
+// [lemma="book"] > [upos="DET"], [upos="DET"] !< [lemma="book"], v:[] > s:[] ~ o:[]
+PandoDepRelation =
+    &{ return options.pando; } DEP_OP _ {}
+
+// v:[upos="VERB"]
+PandoNamedPosition =
+    &{ return options.pando; } PANDO_NAME COLON OnePosition {}
+
+// [upos="NOUN" & child [upos="DET"]], [upos="VERB" & not child [deprel="nsubj"]]
+PandoRelRestriction =
+    (KW_NOT &[ \t\n\r] _)? KW_REL _ LBRACKET _ AttValList? _ RBRACKET {}
+
+// [upos="NOUN" & count(child [upos="ADJ"]) >= 2]
+PandoCountRestriction =
+    KW_COUNT _ LPAREN _ KW_REL _ LBRACKET _ AttValList? _ RBRACKET _ RPAREN _ CMP_OP _ NUMBER {}
+
+// within s, within doc_genre="x", within s having [lemma="cat"], containing subtree [upos="NOUN"]
+PandoWithinRegion =
+    KW_SUBTREE _ LBRACKET _ AttValList? _ RBRACKET {}
+    / PANDO_NAME (_ CMP_OP _ RegExp)? (_ KW_HAVING _ LBRACKET _ AttValList? _ RBRACKET)? {}
+
+// a:[] b:[] :: a.lemma = b.lemma & f(a.form) > 10 & distance(a, b) < 5
+// n:[deprel="nsubj"] :: np:dep_subtree(n) & tcnt(np) > 6
+PandoGlobPart =
+    &{ return options.pando; } DCOLON _ PandoGlobCond (_ BINAND _ PandoGlobCond)* {}
+
+PandoGlobCond =
+    PANDO_NAME COLON PandoFuncCall {}
+    / PandoOperand _ CMP_OP _ PandoOperand {}
+
+PandoOperand =
+    PandoFuncCall {}
+    / PANDO_NAME DOT AttName (SLASH ATTR_CHARS)? {}
+    / RegExp {}
+    / NNUMBER {}
+    / NUMBER (DOT NUMBER)? {}
+    / PANDO_NAME {}
+
+PandoFuncCall =
+    PANDO_NAME LPAREN _ (PandoOperand (_ COMMA _ PandoOperand)*)? _ RPAREN {}
 
 // ----------------- Phrase (a query input mode) ------------------------
 
@@ -394,5 +474,19 @@ KW_WS = 'ws'
 KW_TERM = 'term'
 KW_SWAP = 'swap'
 KW_CCOLL = 'ccoll'
+
+// Pando CQL
+DCOLON = '::'
+DEP_OP = '<<' / '>>' / '!<' / '!>' / '<' / '>' / '~'
+CMP_OP = '!=' / '<=' / '>=' / '=' / '<' / '>'
+KW_NOT = 'not'
+KW_COUNT = 'count'
+KW_HAVING = 'having'
+KW_SUBTREE = 'subtree'
+KW_REL = 'child' / 'parent' / 'ancestor' / 'descendant' / 'sibling' / 'next' / 'prev' / 'after' / 'before'
+LANG_PREFIX = 'PANDO' / 'MANATEE'
+LANG_FOREIGN = 'PML-TQ' / 'PMLTQ' / 'TIGER' / 'CWB' / 'CQP'
+PANDO_NAME = [a-zA-Z_][a-zA-Z0-9_]*
+ANY_TEXT = .+
 
 _ = [ \t\n\r]*
