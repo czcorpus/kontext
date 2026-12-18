@@ -23,6 +23,11 @@ import { IAttrHelper } from './attrs.js';
 import { List, tuple, pipe, Dict } from 'cnc-tskit';
 
 
+function escapeHTML(s:string):string {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+
 
 type FormattedNonTerm = 'Position'|'WithinOrContaining'|'GlobPart';
 
@@ -557,6 +562,13 @@ export interface ParsedPQItem {
             case 'KW_TERM':
             case 'KW_SWAP':
             case 'KW_CCOLL':
+            case 'KW_NOT':
+            case 'KW_COUNT':
+            case 'KW_HAVING':
+            case 'KW_SUBTREE':
+            case 'KW_REL':
+            case 'LANG_PREFIX':
+            case 'LANG_FOREIGN':
                 return `<span class="${CLASS_KEYWORD}">${this.query.substring(startIdx, endIdx)}</span>`;
             case 'STAR':
             case 'PLUS':
@@ -572,6 +584,7 @@ export interface ParsedPQItem {
             case 'GEQ':
             case 'SLASH':
             case 'POSNUM':
+            case 'DCOLON':
                 return `<span class="${CLASS_OPERATOR}">${this.query.substring(startIdx, endIdx)}</span>`;
             case 'BINOR':
             case 'BINAND':
@@ -590,6 +603,13 @@ export interface ParsedPQItem {
                 return `<span class="${CLASS_OPERATOR}">${this.query.substring(startIdx, endIdx)}</span>`;
             case 'POSIX_CHAR_CLS':
                 return `<span class="${CLASS_KEYWORD}">${this.query.substring(startIdx, endIdx)}</span>`;
+            case 'DEP_OP':
+            case 'CMP_OP':
+                return `<span class="${CLASS_OPERATOR}">${escapeHTML(this.query.substring(startIdx, endIdx))}</span>`;
+            case 'PANDO_NAME':
+                return `<span class="${CLASS_ATTR}">${this.query.substring(startIdx, endIdx)}</span>`;
+            case 'ANY_TEXT':
+                return escapeHTML(this.query.substring(startIdx, endIdx));
             case 'SEMI':
             break;
             case 'ENDQ':

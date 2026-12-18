@@ -55,8 +55,8 @@ from typing import TYPE_CHECKING, Dict, Optional, Tuple
 import settings
 
 from .abstract import (
-    BACKEND_FQS, BACKEND_MANATEE, BACKEND_MQUERY, BACKEND_PANDO, BackendCapabilities, ConcCalcStatus, ConcordanceService,
-    IncompatibleBackendsError, SearchBackend, UnsupportedBackendFeature)
+    BACKEND_FQS, BACKEND_MANATEE, BACKEND_MQUERY, BACKEND_PANDO, QUERY_LANG_MANATEE, QUERY_LANG_PANDO, BackendCapabilities,
+    ConcCalcStatus, ConcordanceService, IncompatibleBackendsError, SearchBackend, UnsupportedBackendFeature)
 
 if TYPE_CHECKING:
     from corplib.abstract import AbstractKCorpus
@@ -216,7 +216,8 @@ async def require_same_backend(*corpus_ids: str) -> str:
 
 
 __all__ = [
-    'BACKEND_FQS', 'BACKEND_MANATEE', 'BACKEND_MQUERY', 'BACKEND_PANDO', 'BackendCapabilities', 'ConcCalcStatus',
+    'BACKEND_FQS', 'BACKEND_MANATEE', 'BACKEND_MQUERY', 'BACKEND_PANDO', 'QUERY_LANG_MANATEE', 'QUERY_LANG_PANDO',
+    'BackendCapabilities', 'ConcCalcStatus',
     'ConcordanceService', 'IncompatibleBackendsError', 'SearchBackend', 'UnsupportedBackendFeature',
     'backend_for_corpus', 'backend_of', 'backend_id_for_corpus', 'backend_type', 'default_backend_id',
     'get_backend', 'manatee_backend_id', 'require_same_backend', 'reset',

@@ -26,6 +26,10 @@ via pando-server). Configuration (see search_backend/__init__.py):
             <item id="pando-dev" type="pando" url="http://localhost:8765" />  <!-- a direct pando-server -->
         </backends>
     </search_backends>
+
+Queries (incl. the parts KonText generates - text types, filters) are sent
+in Pando's own language "pando-cql". With query_language="manatee-cql",
+they are read as Manatee CQL instead.
 """
 
 import asyncio
@@ -34,7 +38,7 @@ import time
 from typing import Dict, Optional, Tuple
 
 from ..abstract import (
-    ALL_CONC_OPS, BACKEND_FQS, BACKEND_PANDO, BackendCapabilities, CollService, ConcordanceService, DetailService, FreqService,
+    ALL_CONC_OPS, BACKEND_FQS, BACKEND_PANDO, QUERY_LANG_MANATEE, QUERY_LANG_PANDO, BackendCapabilities, CollService, ConcordanceService, DetailService, FreqService,
     KeywordsService, SearchBackend, SubcorpusService, TextTypesService, UnsupportedBackendFeature, WordlistService)
 from .client import PandoClient, PandoClientConf
 from .conc import SUPPORTED_OPS, FqsConcordanceService
@@ -46,14 +50,23 @@ from .freqs import FqsFreqService
 from .subcorpus import FqsSubcorpusService, pando_definition
 from .texttypes import FqsTextTypesService
 
+SUPPORTED_QUERY_LANGUAGES = (QUERY_LANG_PANDO, QUERY_LANG_MANATEE)
+
+
 def client_conf_from_params(ident: str, backend_type: str, params: Dict[str, str]) -> PandoClientConf:
     if not params.get('url'):
         raise ValueError(f'Search backend "{ident}" has no url configured')
+    query_language = (params.get('query_language') or QUERY_LANG_PANDO).strip()
+    if query_language not in SUPPORTED_QUERY_LANGUAGES:
+        raise ValueError(
+            f'Search backend "{ident}": unsupported query_language "{query_language}" '
+            f'(supported: {", ".join(SUPPORTED_QUERY_LANGUAGES)})')
     return PandoClientConf(
         url=params['url'].strip(),
         is_fqs=backend_type == BACKEND_FQS,
         jwt_secret=params.get('jwt_secret') or None,
-        timeout_secs=float(params.get('timeout_secs') or 60))
+        timeout_secs=float(params.get('timeout_secs') or 60),
+        query_language=query_language)
 
 
 class _Unsupported:
@@ -90,6 +103,7 @@ class FqsBackend(SearchBackend):
         self._ident = ident
         self._type = BACKEND_FQS if conf.is_fqs else BACKEND_PANDO
         self._client = PandoClient(conf)
+        self._query_language = conf.query_language
         self._conc = FqsConcordanceService(self._client)
         self._texttypes = FqsTextTypesService(self._client)
         self._detail = FqsDetailService(self._client)
@@ -155,7 +169,9 @@ class FqsBackend(SearchBackend):
                 self._client.get(corpname, '/info'), self._fetch_label(corpname))
             info = PandoCorpusInfo(info_ans)
             self._corp_info_cache[corpname] = (time.time(), info, label)
-        return FqsKCorpus(corpname, info, conf_overrides={'NAME': label} if label else None, backend_id=self._ident)
+        return FqsKCorpus(
+            corpname, info, conf_overrides={'NAME': label} if label else None, backend_id=self._ident,
+            query_language=self._query_language)
 
     @property
     def ident(self) -> str:
@@ -168,6 +184,10 @@ class FqsBackend(SearchBackend):
     @property
     def capabilities(self) -> BackendCapabilities:
         return self._capabilities
+
+    @property
+    def query_language(self) -> str:
+        return self._query_language
 
     @property
     def conc(self) -> ConcordanceService:

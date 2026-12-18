@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from corplib.abstract import AbstractKCorpus
 
-from ..abstract import BACKEND_FQS
+from ..abstract import BACKEND_FQS, QUERY_LANG_PANDO
 
 INFO_CACHE_TTL_SECS = 300
 
@@ -86,9 +86,10 @@ class FqsKCorpus(AbstractKCorpus):
 
     def __init__(
             self, corpname: str, info: PandoCorpusInfo, conf_overrides: Optional[Dict[str, Any]] = None,
-            backend_id: str = BACKEND_FQS):
+            backend_id: str = BACKEND_FQS, query_language: str = QUERY_LANG_PANDO):
         self._corpname = corpname
         self._backend_id = backend_id
+        self._query_language = query_language
         self._info = info
         self._loaded_at = time.time()
         self._conf = self._mk_conf(conf_overrides or {})
@@ -215,6 +216,13 @@ class FqsKCorpus(AbstractKCorpus):
         return None
 
     @property
+    def query_language(self) -> str:
+        """
+        The language (Pando's dialect) queries of the corpus are sent in
+        """
+        return self._query_language
+
+    @property
     def corp_mtime(self):
         async def awaitable():
             return self._loaded_at
@@ -241,7 +249,8 @@ class FqsKSubcorpus(FqsKCorpus):
     """
 
     def __init__(self, parent: FqsKCorpus, data_record, pando_definition: Optional[str]):
-        super().__init__(parent.corpname, parent.pando_info, backend_id=parent.backend_id)
+        super().__init__(
+            parent.corpname, parent.pando_info, backend_id=parent.backend_id, query_language=parent.query_language)
         self._conf = dict(parent._conf)
         self._data_record = data_record
         self._pando_definition = pando_definition

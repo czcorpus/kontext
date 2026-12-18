@@ -39,7 +39,7 @@ import {
     AdvancedQuery, advancedToSimpleQuery, AnyQuery, AnyQuerySubmit, findTokenIdxBySuggFocusIdx,
     parseSimpleQuery, QueryType, runSimpleQueryParser, SimpleQuery, simpleToAdvancedQuery,
     TokenSuggestions } from './query.js';
-import { emptyAST, getApplyRules, highlightSyntax, isTokenlessQuery, ParsedAttr } from '../cqleditor/parser.js';
+import { emptyAST, getApplyRules, getParserOptions, highlightSyntax, isTokenlessQuery, ParsedAttr } from '../cqleditor/parser.js';
 import { AttrHelper } from '../cqleditor/attrs.js';
 import { Actions as QueryHintsActions } from '../usageTips/actions.js';
 import { Actions as HistoryActions } from '../searchHistory/actions.js';
@@ -1364,13 +1364,14 @@ export abstract class QueryFormModel<T extends QueryFormModelState> extends Stat
         const parseFn = (query:string):AST => parseQuery(
             query,
             {
+                ...getParserOptions(),
                 startRule: List.head(getApplyRules('conc')),
                 tracer: this.queryTracer
             }
         );
         try {
             ast = parseFn(queryObj.query.trim());
-            if (isTokenlessQuery(ast)) {
+            if (!ast.foreignLanguage && isTokenlessQuery(ast)) {
                 return new Error(this.pageModel.translate('global__query_is_tokenless'));
             }
 

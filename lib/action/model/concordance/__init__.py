@@ -48,7 +48,7 @@ from main_menu.model import MainMenu
 from plugin_types.corparch.corpus import CorpusInfo
 from plugin_types.subc_storage import SubcListFilterArgs
 from strings import simple_query_escape
-from texttypes.model import TextTypeCollector
+from search_backend.query_lang import text_types_within
 
 
 class ConcActionModel(CorpusActionModel):
@@ -516,11 +516,7 @@ class ConcActionModel(CorpusActionModel):
         else:
             qbase = 'q'
 
-        texttypes = TextTypeCollector(self.corp, form.data.selected_text_types).get_query()
-        if texttypes:
-            ttquery = ' '.join([f'within <{attr} {expr} />' for attr, expr in texttypes])
-        else:
-            ttquery = ''
+        ttquery = text_types_within(self.corp, form.data.selected_text_types, self.search_backend.query_language)
         par_query = ''
         nopq = []
         for al_corpname in corpora[1:]:

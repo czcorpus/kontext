@@ -65,6 +65,8 @@ from main_menu import MainMenu, generate_main_menu
 from plugin_types.conc_cache import ConcCacheStatusException
 from plugin_types.query_persistence.error import QueryPersistenceRecNotFound
 from sanic import Blueprint
+from search_backend import QUERY_LANG_MANATEE
+from search_backend.query_lang import text_types_within
 from texttypes.model import TextTypeCollector
 
 bp = Blueprint('concordance')
@@ -836,20 +838,21 @@ async def filter(amodel: ConcActionModel, req: KRequest, resp: KResponse):
 
     amodel.set_curr_conc_form_args(ff_args)
     rank = dict(f=1, l=-1).get(ff_args.data.filfl, 1)
-    texttypes = TextTypeCollector(amodel.corp, {}).get_query()
+    tt_within = text_types_within(amodel.corp, {}, amodel.search_backend.query_language)
     try:
         # TODO get rid of private method
         cql_query = amodel.compile_query(form=ff_args, corpus=maincorp)
         if cql_query is None:
             raise ConcordanceQueryParamsError(req.translate('No query entered.'))
     except ConcordanceQueryParamsError:
-        if texttypes:
+        if tt_within:
             cql_query = '[]'
             ff_args.filfpos = '0'
             ff_args.filtpos = '0'
         else:
             raise ConcordanceQueryParamsError(req.translate('No query entered.'))
-    cql_query += ' '.join([f'within <{nq[0]} {nq[1]} />' for nq in texttypes])
+    if tt_within:
+        cql_query += ' ' + tt_within
     amodel.args.q.append(
         f'{ff_args.data.pnfilter}{ff_args.data.filfpos}{ff_args.data.filfpos_unit} {ff_args.data.filtpos}{ff_args.data.filtpos_unit} {rank} {cql_query}')
 
@@ -1160,9 +1163,13 @@ async def get_adhoc_subcorp_size(amodel: ConcActionModel, req: KRequest, resp: K
             size = await liveatt.get_subc_size(amodel.plugin_ctx, involved_corpora, attr_map)
             return dict(total=size)
     else:
-        tt_query = TextTypeCollector(amodel.corp, req.json['text_types']).get_query()
-        query = 'aword,[] within {}'.format(
-            ' '.join('<{0} {1} />'.format(k, v) for k, v in tt_query))
+        if amodel.search_backend.query_language == QUERY_LANG_MANATEE:
+            tt_query = TextTypeCollector(amodel.corp, req.json['text_types']).get_query()
+            query = 'aword,[] within {}'.format(
+                ' '.join('<{0} {1} />'.format(k, v) for k, v in tt_query))
+        else:
+            query = 'aword,[] ' + text_types_within(
+                amodel.corp, req.json['text_types'], amodel.search_backend.query_language)
         amodel.args.q = [query]
         conc = await amodel.search_backend.conc.get_conc(
             corp=amodel.corp, user_id=amodel.session_get('user', 'id'), q=amodel.args.q,

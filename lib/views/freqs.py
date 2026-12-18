@@ -40,6 +40,7 @@ from conclib.errors import ConcNotFoundException, ConcordanceQueryParamsError
 from conclib.freq import MLFreqArgs, multi_level_crit
 from main_menu import MainMenu
 from sanic import Blueprint
+from search_backend.query_lang import struct_attr_filter_query
 from strings import escape_attr_val
 
 bp = Blueprint('freqs')
@@ -269,8 +270,8 @@ async def _freqs(
                         structname, attrname = attr.split('.')
                         if amodel.corp.get_conf(structname + '.NESTED'):
                             block['unprecise'] = True
-                        fquery = ['0 0 1 [] within <{} {}="{}" />'.format(
-                            structname, attrname, escape_attr_val(item['Word'][0]['n']))]
+                        fquery = ['0 0 1 ' + struct_attr_filter_query(
+                            structname, attrname, item['Word'][0]['n'], amodel.search_backend.query_language)]
                     if not item['freq']:
                         continue
                     item['pfilter']['q2'] = [f'p{fq}' for fq in fquery]

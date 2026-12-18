@@ -45,6 +45,12 @@ declare module "cqlParser/parser" {
     export interface Options {
         startRule?:string;
         tracer?:ITracer;
+
+        /**
+         * Accept Pando CQL extensions (dependency relations, named tokens,
+         * "::" filters, a leading language name)
+         */
+        pando?:boolean;
     }
 
     export interface SyntaxError extends Error {
@@ -90,6 +96,12 @@ declare module "cqlParser/parser" {
             attrs:Array<RepetitionStruct>
         }>;
         sequence:Sequence;
+
+        /**
+         * (Pando only) the query names a language which is not
+         * validated by the parser (e.g. PMLTQ, TIGER)
+         */
+        foreignLanguage?:boolean;
     }
 
     export function parse(input:string, options?:Options):AST;

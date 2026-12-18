@@ -27,7 +27,9 @@ program (Pando caches query results and sort indexes, so a replay is cheap):
     A = [lemma="jury"]; F1 = [tag="AT.*"]; filter A by F1 on match[-1]..match[-1];
     sort A by form %c on match[-1]..match[-1]; cat A 0 19
 
-Queries are read in Pando's "manatee-cql" dialect.
+Queries are read in the corpus's query language (Pando's own "pando-cql" by default,
+see FqsKCorpus.query_language). A query may also name its language as its first word
+(e.g. 'MANATEE [lemma="dog"]'), Pando handles that itself.
 """
 
 import logging
@@ -38,11 +40,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from conclib.abstract import AbstractConcordance
 
-from ..abstract import ConcCalcStatus, ConcordanceService, ConcQuery, UnsupportedBackendFeature
+from ..abstract import QUERY_LANG_PANDO, ConcCalcStatus, ConcordanceService, ConcQuery, UnsupportedBackendFeature
 from .client import PandoClient, PandoError
 from .corpus import FqsKCorpus, posattr_to_pando
-
-DIALECT = 'manatee-cql'
 
 HITS_SET = 'A'
 
@@ -61,6 +61,8 @@ class PandoRecipe:
     """
     query: str
     default_attr: Optional[str] = None
+    dialect: str = QUERY_LANG_PANDO
+    """Pando's query language the query and the filter queries are read in"""
     commands: List[str] = field(default_factory=list)
     """program commands applied to the hit set (filter, sort, sample, shuffle)"""
 
@@ -80,7 +82,7 @@ class PandoRecipe:
         return '; '.join([f'{HITS_SET} = {self.query}'] + self.commands + list(tail))
 
     def request_base(self) -> Dict[str, Any]:
-        ans = {'dialect': DIALECT}
+        ans = {'dialect': self.dialect}
         if self.default_attr:
             ans['default_attr'] = self.default_attr
         if self.subcorpus:
@@ -193,10 +195,10 @@ def translate_ops(q: ConcQuery, corp: FqsKCorpus) -> PandoRecipe:
         raise UnsupportedConcOperation('Empty query')
     first = q[0]
     if first[:1] == 'q':
-        recipe = PandoRecipe(query=first[1:])
+        recipe = PandoRecipe(query=first[1:], dialect=corp.query_language)
     elif first[:1] == 'a':
         attr, query = first[1:].split(',', 1)
-        recipe = PandoRecipe(query=query, default_attr=attr)
+        recipe = PandoRecipe(query=query, default_attr=attr, dialect=corp.query_language)
     else:
         raise UnsupportedConcOperation(f'Unsupported initial operation: {first[:1]}')
     num_filters = 0

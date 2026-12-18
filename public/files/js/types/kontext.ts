@@ -89,6 +89,21 @@ export type ResponseFormat = 'plain'|'json'|'template'|'xml';
 
 export type QuerySupertype = 'conc'|'pquery'|'wlist'|'kwords';
 
+/**
+ * A language (CQL dialect) a search backend reads queries in
+ */
+export type QueryLanguage = 'manatee-cql'|'pando-cql';
+
+/**
+ * Search backend serving the current corpus (page conf. item 'SearchBackend')
+ */
+export interface SearchBackendConf {
+    ident:string;
+    type:string;
+    capabilities:{[key:string]:any};
+    query_language:QueryLanguage;
+}
+
 export type PqueryExpressionRoles = 'specification'|'subset'|'superset';
 
 /**

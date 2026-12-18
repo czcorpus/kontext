@@ -99,7 +99,7 @@ class FqsBackendTest(unittest.TestCase):
         recipe = translate_ops(['aword,[lemma="x"]'], self.corp)
         self.assertTrue(recipe.is_plain_query)
         self.assertEqual(recipe.default_attr, 'word')
-        self.assertEqual(recipe.request_base(), {'dialect': 'manatee-cql', 'default_attr': 'word'})
+        self.assertEqual(recipe.request_base(), {'dialect': 'pando-cql', 'default_attr': 'word'})
         q = ['q[lemma="x"]', 'p-1 -1 1 [tag="J.*"]', 'sword/i 1>0', 'r100', 'f']
         recipe = translate_ops(q, self.corp)
         program = recipe.program('size A')
@@ -113,6 +113,20 @@ class FqsBackendTest(unittest.TestCase):
         for q in (['Fdoc'], ['q[]', 'D'], ['q[]', 'Fdoc'], ['q[]', 'x-foo'], ['q[]', 'g1']):
             with self.assertRaises(UnsupportedConcOperation, msg=str(q)):
                 translate_ops(q, self.corp)
+
+    def test_query_language(self):
+        from search_backend.fqs import client_conf_from_params
+        self.assertEqual(self.corp.query_language, 'pando-cql')
+        self.assertEqual(client_conf_from_params('x', 'fqs', {'url': 'http://a'}).query_language, 'pando-cql')
+        conf = client_conf_from_params('x', 'fqs', {'url': 'http://a', 'query_language': 'manatee-cql'})
+        self.assertEqual(conf.query_language, 'manatee-cql')
+        with self.assertRaises(ValueError):
+            client_conf_from_params('x', 'fqs', {'url': 'http://a', 'query_language': 'pmltq'})
+        corp = FqsKCorpus('foo', PandoCorpusInfo(INFO), query_language='manatee-cql')
+        self.assertEqual(translate_ops(['q[lemma="x"]'], corp).request_base(), {'dialect': 'manatee-cql'})
+        # a subcorpus inherits the language of its corpus
+        subc = FqsKSubcorpus(corp, None, None)
+        self.assertEqual(subc.query_language, 'manatee-cql')
 
     def test_kwic_view_lines(self):
         lines = KwicViewLines([

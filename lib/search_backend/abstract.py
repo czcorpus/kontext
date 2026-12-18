@@ -46,6 +46,10 @@ BACKEND_FQS = 'fqs'
 BACKEND_PANDO = 'pando'
 BACKEND_MQUERY = 'mquery'
 
+# query languages (dialects of CQL) a backend reads queries (incl. KonText-generated parts) in
+QUERY_LANG_MANATEE = 'manatee-cql'
+QUERY_LANG_PANDO = 'pando-cql'
+
 
 class UnsupportedBackendFeature(UserReadableException):
     """
@@ -520,6 +524,15 @@ class SearchBackend(ABC):
         pass
 
     @property
+    def query_language(self) -> str:
+        """
+        The language (see QUERY_LANG_* constants) the backend reads queries in. KonText
+        writes the query parts it generates itself (text types, filters) in this language
+        and the client validates/highlights user queries accordingly.
+        """
+        return QUERY_LANG_MANATEE
+
+    @property
     @abstractmethod
     def conc(self) -> ConcordanceService:
         pass
@@ -569,4 +582,6 @@ class SearchBackend(ABC):
                 f'Function "{feature}" is not supported by the search backend "{self.ident}"')
 
     def export_client_conf(self):
-        return dict(ident=self.ident, type=self.backend_type, capabilities=self.capabilities.to_client())
+        return dict(
+            ident=self.ident, type=self.backend_type, capabilities=self.capabilities.to_client(),
+            query_language=self.query_language)

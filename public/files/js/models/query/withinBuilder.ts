@@ -26,6 +26,7 @@ import { Actions } from './actions.js';
 import { HTTP, List, Dict, pipe, tuple } from 'cnc-tskit';
 import { WithinBuilderData } from './common.js';
 import { IUnregistrable } from '../common/common.js';
+import { structAttrWithin } from '../cqleditor/parser.js';
 import { Actions as GlobalActions } from '../common/actions.js';
 
 
@@ -144,7 +145,7 @@ export class WithinBuilderModel extends StatelessModel<WithinBuilderModelState>
 
     static exportQuery(state:WithinBuilderModelState):string {
         return state.data.length > 0 ?
-            `within <${state.data[state.currAttrIdx].join(' ')}="${state.query}" />`
+            structAttrWithin(state.data[state.currAttrIdx][0], state.data[state.currAttrIdx][1], state.query)
             : '';
     }
 

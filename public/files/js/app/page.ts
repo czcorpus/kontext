@@ -58,6 +58,7 @@ import { IUnregistrable } from '../models/common/common.js';
 import { PluginName } from './plugin.js';
 import { GlobalStyle } from '../views/theme/default/global.js';
 import { SearchHistoryModel } from '../models/searchHistory/index.js';
+import { setQueryLanguage } from '../models/cqleditor/parser.js';
 import { IPluginApi } from '../types/plugins/common.js';
 import { FreqResultViews } from '../models/freqs/common.js';
 import { PageMount } from './mounts.js';
@@ -200,6 +201,7 @@ export abstract class PageModel implements Kontext.IURLHandler, IConcArgsHandler
         this.dispatcher = dispatcher;
         this.globalKeyHandlers = [];
         this.reactRoots = {};
+        setQueryLanguage(conf.getConf<Kontext.SearchBackendConf|null>('SearchBackend')?.query_language);
     }
 
     /**
